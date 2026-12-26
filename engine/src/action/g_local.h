@@ -1257,6 +1257,7 @@ extern cvar_t *rrot;
 extern cvar_t *empty_rotate;
 extern cvar_t *sv_matchexit;	// portal: N = quit (exit 0) when the Nth map ends instead of rotating on
 extern cvar_t *sv_portalstate;	// portal: 1 = PORTALSTATE line on each change of humans/bots per team
+extern cvar_t *sv_reporthint;	// N > 0 = players are told about !report when they join and every N s after
 extern cvar_t *sv_portalwait;	// portal: N > 0 = no round and no map clock until the first human joins a team or has been in for N s
 extern cvar_t *empty_exec;
 extern cvar_t *strtwpn;
@@ -2014,6 +2015,8 @@ typedef struct
 	#endif
 
 	char aqtoken[17];	// last aqtoken printed for this client (portal), "" if none valid
+	int report_at;	// !report: the second of the last one, 0 = none
+	int hint_n, hint_at;		// sv_reporthint: how often told, and the frame since which the next one counts
 
 }
 client_persistant_t;
@@ -3431,6 +3434,8 @@ enum { TELE_GOAL_LEGACY, TELE_GOAL_EQUIP, TELE_GOAL_SNIPER, TELE_GOAL_POLICY, TE
 void TELE_Init(void);
 void TELE_Shutdown(void);
 void TELE_LevelStart(void);
+int TELE_Now(int *round, float *round_t);
+void TELE_Sample(const char *kind, int slot, int other, const char *weapon, const char *key, const char *val, int amount, int hp);
 void TELE_Round(int what);
 void TELE_Shot(edict_t *ent, int mod);
 void TELE_Input(edict_t *ent, const usercmd_t *ucmd);
@@ -3628,6 +3633,9 @@ qboolean Portal_MatchExitFrame(void);
 void Portal_SetExitReason(const char *reason);
 void Portal_UserinfoToken(edict_t *ent, const char *userinfo);
 qboolean Portal_SV_Cmds(void);
+qboolean Portal_Report(edict_t *ent, const char *text, const char *more);
+void Portal_ReportFrame(void);
+void Portal_Fall(edict_t *ent, int damage);
 
 //tng_net.c
 #if AQTION_CURL

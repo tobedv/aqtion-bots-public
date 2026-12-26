@@ -214,6 +214,7 @@
 #include "g_local.h"
 #include "m_player.h"
 #include "g_lrcon.h"
+#include "g_portal.h"
 
 #ifndef NO_BOTS
 //void Cmd_Placenode_f( edict_t *ent );
@@ -1292,6 +1293,10 @@ void Cmd_Say_f (edict_t * ent, qboolean team, qboolean arg0, qboolean partner_ms
 	if (!args)
 		return;
 
+	// before every rule that hides or drops chat: a report is not chat
+	if (Portal_Report(ent, arg0 ? gi.argv(0) : args, arg0 ? args : NULL))
+		return;
+
 	if (!sv_crlf->value)
 	{
 		if (strchr(args, '\r') || strchr(args, '\n'))
@@ -1475,7 +1480,7 @@ void Cmd_Say_f (edict_t * ent, qboolean team, qboolean arg0, qboolean partner_ms
 		return;
 	
 	if (dedicated->value) {
-		gi.cprintf (NULL, PRINT_CHAT, "%s", text);
+		gi.cprintf (NULL, PRINT_CHAT, "%s%s", Portal_LooksLikeOurs(text) ? " " : "", text);
 		if ((!team) && (!partner_msg)) {
 			IRC_printf (IRC_T_TALK, "%s", text);
 		}
@@ -1778,7 +1783,7 @@ static void Cmd_SayAll_f (edict_t * ent) {
 	Cmd_Say_f (ent, false, false, false);
 }
 static void Cmd_SayTeam_f (edict_t * ent) {
-	if (teamplay->value) // disable mm2 trigger flooding
+	if (teamplay->value || Portal_ReportWords(gi.args())) // disable mm2 trigger flooding
 		Cmd_Say_f (ent, true, false, false);
 }
 

@@ -337,6 +337,7 @@ cvar_t *rrot;			// Random Rotation
 cvar_t *empty_rotate;   // Minutes of empty server to automatically rotate map.
 cvar_t *sv_matchexit;	// N = quit with exit code 0 when the Nth map of this process ends (portal)
 cvar_t *sv_portalstate;	// 1 = print PORTALSTATE when humans/bots per team change (portal)
+cvar_t *sv_reporthint;	// N > 0 = tell players about !report when they join, then every N s, four times at most, never in a fight; 0 = off
 cvar_t *sv_portalwait;	// N > 0 = a new server starts no round and no map clock until its first human joins a team or has been in for N s (portal)
 cvar_t *empty_exec;     // Config to exec when empty rotation occurs.
 cvar_t *strtwpn;		// Start DM Weapon
@@ -612,6 +613,7 @@ cvar_t* bot_acqframe;	// 1 = BOTLIB_FindEnemy reports a newly picked target that
 cvar_t* bot_tele_aim;	// 1 = with bot_telemetry, an 'aim' row after every gun shot (bots and humans): where the fire direction passes the target body and the bot's aim state. No behaviour change. 0 = off; bit 2 = a wpn row per bot per frame (TELE_Weapon)
 cvar_t* bot_tele_own;	// v67real: with bot_telemetry, 'own' rows (on change): which code owned each bot's view and movement this sample. No behaviour change. 0 = off
 cvar_t* bot_tele_input;	// with bot_telemetry, an 'in' row per executed user command of a playing client: bit 1 = people (at their own rate), bit 2 = bots (one a server frame). No behaviour change. 0 = off
+cvar_t* bot_tele_bot;	// with bot_telemetry: 1 = a 'bot' row per living bot twice a second in a round, a 'ping' row per person every 5 s, a 'srv' row every 10 s (g_portal.c). No behaviour change. 0 = off
 cvar_t* bot_tele_blind;	// 1 = with bot_telemetry, a 'blind' decision row: why the aim system has no target while an enemy within 45 degrees of the view has line of sight (T5, F16). No behaviour change. 0 = off
 cvar_t* bot_model_hunt;	// bits: 1 = after the first death, a model bot on the side ahead that has seen no enemy for 5 s routes to where its team last saw or heard one (#398); 2 = also a lone bot after 8 s; 4 = with nothing known in the last 15 s, the nearest live enemy's zone; 8 = only the 2 live mates nearest the target go; 16 = pincer: the nearest goes straight, the others to different zones next to the target; 32 = walk, no run or hop, within 512 u of the target. 0 = off
 cvar_t* bot_model_hunt2;	// bits: 1 = with one enemy left the side ahead hunts after 1.5 s without a sighting, not 5 s; 2 = the team memory is one entry per enemy, dropped when he dies, a hunter goes to the newest; 4 = a flanker within 128 u of its flank zone goes on to the target; 8 = a lone bot hunts in a 1v1 only, after 3 s; 16 = sounds, hits from out of view and a mate's death write the memory too (a sighting under 3 s old stands); 32 = a live enemy's entry never expires (needs 2); 64 = a reached spot is marked searched for 20 s and hunters go to different unsearched zones around it (needs 2). Needs bot_model_hunt. 0 = off
@@ -1593,6 +1595,7 @@ static void G_RunFrameInner (void)
 	Portal_RunFrame();
 	Portal_Scores();
 	Portal_Life();
+	Portal_ReportFrame();
 
 	// exit intermissions
 	if (level.intermission_exit)

@@ -14,6 +14,8 @@
 .gapj	sill n
 .gapj	stand n
 .gapj	timed
+.gapj	top n*3
+.gapj	twice n
 .gapj	view
 .hum	E n*7
 .hum	HUM3 MAP n*5

@@ -754,6 +754,7 @@ void P_FallingDamage (edict_t * ent)
 		} else {
 		if (ent->is_bot)
 			BOTLIB_NoteFall(ent, delta, damage);
+		Portal_Fall(ent, damage);
 		T_Damage (ent, world, world, dir, ent->s.origin, vec3_origin,
 			damage, 0, 0, MOD_FALLING);
 		}

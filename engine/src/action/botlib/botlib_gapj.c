@@ -22,6 +22,10 @@
 // A line "timed": in this file a jump that costs health is free only when the bot lands before the go; later it has its live price, and a
 //   bot on its way to one looks once for another route
 //
+// A line "top <x> <y> <z>": a ladder's top. A bot on a ladder link within GJ_TOP of it may step over the edge (512 would hold it there).
+//
+// A line "twice <jump>": a double jump: up onto something low on the way, and off it again at once while still rising. The second is the last.
+//
 // A line "sill <jump>": a window or a low sill in the straight way start -> landing, too narrow to meet by chance: the bot lines up with the
 //   middle of the opening, stops only as long as that takes, jumps and steps down behind it. Links between the two sides that the nav has
 //   already are then taken the same way.
@@ -130,7 +134,7 @@ static gj_bot_t gj_bot[MAX_EDICTS];
 static float gj_own[GJ_MAX][GJ_MAXP + 1];	// 0 = not known, else the share + 1
 static gj_plan_t gj_won[GJ_MAX][2][GJ_WON];	// [from standing, from the move]
 static qboolean gj_timed;	// the file has a line "timed"
-static struct { qboolean ok, stand, ladder; float t, miss, back, dead; } gj_price[GJ_MAX];
+static struct { qboolean ok, stand, ladder, twice; float t, miss, back, dead; } gj_price[GJ_MAX];
 static struct { int at, health, enemy, landing, mate, place; } gj_no[GJ_MAX];	// links reached, and not taken because of
 static gj_sill_t gj_sill[GJ_MAX];
 static struct { int from, to, k; } gj_alias[GJ_ALIAS];	// the nav's own links through a sill's opening
@@ -151,6 +155,10 @@ static qboolean gj_view;	// the file has a line "view"
 #define GJ_CUTS	8
 static struct { float at[3], fall; } gj_cut[GJ_CUTS];
 static int gj_ncut;
+#define GJ_TOPS	8
+#define GJ_TOP	48.f
+static vec3_t gj_top[GJ_TOPS];
+static int gj_ntop;
 #define GJ_OUTS	4
 static byte gj_outset[GJ_OUTS][MAX_PNODES], *gj_out[GJ_MAX];	// "out": the nodes this jump alone leads away from
 static int gj_nout;
@@ -238,7 +246,7 @@ static void gj_cmd(const gj_jump_t *j, const gj_plan_t *p, gj_pol_t *s, const ve
 	else if (ground && s->t >= p->d && !s->prev_up)
 	{
 		up = true;
-		s->last = !gj_floor(o[0] + v[0] * 0.66f, o[1] + v[1] * 0.66f, o[2], 40.f);
+		s->last = gj_price[j - gj].twice ? s->flew : !gj_floor(o[0] + v[0] * 0.66f, o[1] + v[1] * 0.66f, o[2], 40.f);
 		s->flew = true;
 	}
 	vec3_t aim;
@@ -476,7 +484,7 @@ static qboolean gj_cand(int k, int n, qboolean moving, gj_plan_t *p)
 		}
 		return true;
 	}
-	p->m = gj_rand() < 0.6f;
+	p->m = !gj_price[k].twice && gj_rand() < 0.6f;
 	p->c = gj_rand() * 120.f;
 	p->e = gj_rand() * 14.f;
 	p->d = moving ? (int)(gj_rand() * 16) : 4 + (int)(gj_rand() * 24);
@@ -730,7 +738,7 @@ void BOTLIB_GapLinks(void)
 	BOTLIB_GapViewSet(0);
 	gj_n = 0;
 	gj_timed = gj_view = false;
-	gj_ncut = 0;
+	gj_ncut = gj_ntop = 0;
 	Q_strlcpy(gj_map, level.mapname, sizeof(gj_map));
 	if (!(gj_bits() & 3) || !bot_gapj_dir->string[0])
 		return;
@@ -850,6 +858,16 @@ void BOTLIB_GapLinks(void)
 			}
 			continue;
 		}
+		if (sscanf(line, "top %f %f %f", &cu[0], &cu[1], &cu[2]) == 3)
+		{
+			bad = gj_ntop == GJ_TOPS || !gj_sane(cu, 3, 16384.f);
+			if (!bad)
+			{
+				VectorCopy(cu, gj_top[gj_ntop]);	// a macro: no ++ in here
+				gj_ntop++;
+			}
+			continue;
+		}
 		int gr = 0;
 		const int nr = sscanf(line, "roll %d %d", &k, &gr);
 		if (nr >= 1)
@@ -863,6 +881,12 @@ void BOTLIB_GapLinks(void)
 		{
 			if (k >= 0 && k < GJ_MAX)
 				gj_price[k].stand = true;
+			continue;
+		}
+		if (sscanf(line, "twice %d", &k) == 1)
+		{
+			if (k >= 0 && k < GJ_MAX)
+				gj_price[k].twice = true;
 			continue;
 		}
 		if (sscanf(line, "own %d %63s %f", &k, id, &sh) == 3)
@@ -1776,11 +1800,25 @@ static qboolean gj_g_ok(edict_t *self, const usercmd_t *c)
 	return false;
 }
 
+// By a ladder's top the file names, on a ladder link: the step over the edge is the way down, not a step into a hole
+static qboolean gj_at_top(edict_t *self)
+{
+	const int a = self->bot.current_node, t = self->bot.next_node;
+	if (!gj_ntop || !self->groundentity || a < 0 || a >= numnodes || t < 0 || t >= numnodes)
+		return false;
+	for (int l = 0; l < nodes[a].num_links; l++)
+		if (nodes[a].links[l].targetNode == t && nodes[a].links[l].targetNodeType == NODE_LADDER)
+			for (int k = 0; k < gj_ntop; k++)
+				if (VectorDistance(self->s.origin, gj_top[k]) < GJ_TOP)
+					return true;
+	return false;
+}
+
 static struct { int frames, stops, steers, lost; } gj_g[MAX_EDICTS];
 
 void BOTLIB_GapGuard(edict_t *self, usercmd_t *ucmd)
 {
-	if (!(gj_bits() & 512) || !gj_n || strcmp(gj_map, level.mapname) || !IS_ALIVE(self) || self->waterlevel || self->bot.touching_ladder)
+	if (!(gj_bits() & 512) || !gj_n || strcmp(gj_map, level.mapname) || !IS_ALIVE(self) || self->waterlevel || self->bot.touching_ladder || gj_at_top(self))
 		return;
 	const float yaw = SHORT2ANGLE(ucmd->angles[YAW] + self->client->ps.pmove.delta_angles[YAW]);
 	usercmd_t c = *ucmd, b;

@@ -636,6 +636,7 @@ extern cvar_t* bot_fightedge;
 extern cvar_t* bot_tele_blind;
 extern cvar_t* bot_tele_aim;
 extern cvar_t* bot_tele_input;
+extern cvar_t* bot_tele_bot;	// 1 = with bot_telemetry, a row per bot twice a second in a round, and one for pings and the server's frames
 extern cvar_t* bot_tele_own;
 extern cvar_t* bot_acqframe;
 extern cvar_t* bot_difficulty;

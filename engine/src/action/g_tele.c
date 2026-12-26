@@ -46,6 +46,17 @@ static int tele_frame(void)
 	return (level.realFramenum + div - 1) / div - (TELE_FRAME_BASE + div - 1) / div;
 }
 
+static float tele_round_t(int f);
+
+// Where the recording is now: its frame (ten a second), the round's number and the seconds into it, as the rows have them
+int TELE_Now(int *round, float *round_t)
+{
+	int f = tele_frame();
+	*round = tele.round;
+	*round_t = tele_round_t(f);
+	return f;
+}
+
 static float tele_round_t(int f)
 {
 	if (tele.action_f >= 0)
@@ -175,6 +186,13 @@ static void tele_row_at(int f, const char *kind, int slot, int other, const char
 static void tele_row(const char *kind, int slot, int other, const char *weapon, const char *key, const char *val, int amount, int hp)
 {
 	tele_row_at(tele_frame(), kind, slot, other, weapon, key, val, amount, hp);
+}
+
+// bot_tele_bot's rows, made in g_portal.c
+void TELE_Sample(const char *kind, int slot, int other, const char *weapon, const char *key, const char *val, int amount, int hp)
+{
+	if (tele_on())
+		tele_row(kind, slot, other, weapon, key, val, amount, hp);
 }
 
 static void tele_forget(void)
