@@ -4,6 +4,7 @@
 .gapj	cost n*5
 .gapj	cut n*4
 .gapj	end
+.gapj	hold
 .gapj	ladder n
 .gapj	n*17
 .gapj	out n

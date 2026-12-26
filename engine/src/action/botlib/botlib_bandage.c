@@ -24,7 +24,7 @@
 
 enum { BS_NONE, BS_FREE, BS_CAP, BS_STAND };
 
-static cvar_t *bot_band, *bot_band_file;
+static cvar_t *bot_band, *bot_band_file, *bot_bleedout;
 static struct
 {
 	int style, start, stand_from, frame;
@@ -52,6 +52,29 @@ int BOTLIB_BandBits(void)
 qboolean BOTLIB_BandOwns(edict_t *self)
 {
 	return BOTLIB_BandBits() && self->client && (self->client->bandaging || self->client->bandage_stopped);
+}
+
+// bot_bleedout 1: no bandage when the bleeding kills first (Do_Bleeding's own steps over the shortest time a bandage takes to stop
+// it: BANDAGE_TIME and the frames that put the gun away); the bot keeps its gun for its last seconds. 0 = off
+qboolean BOTLIB_BleedsOut(edict_t *self)
+{
+	if (!bot_bleedout)
+		bot_bleedout = gi.cvar("bot_bleedout", "0", 0);
+	if (!bot_bleedout->value || !self->client->bleeding)
+		return false;
+	int bleeding = self->client->bleeding, remain = self->client->bleed_remain, health = self->health;
+	const int busy = esp->value && esp_leaderenhance->value && IS_LEADER(self) ? ENHANCED_BANDAGE_TIME : BANDAGE_TIME;
+	for (int k = 0; k < busy + 2 && bleeding; k++)
+	{
+		int step = (int)(bleeding * .2);
+		bleeding -= step;
+		remain += step > 0 ? step : 1;
+		health -= remain / BLEED_TIME;
+		remain %= BLEED_TIME;
+		if (health <= 0)
+			return true;
+	}
+	return false;
 }
 
 qboolean BOTLIB_BandNoCrouch(void)

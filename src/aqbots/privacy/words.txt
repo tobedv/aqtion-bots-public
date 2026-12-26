@@ -65,6 +65,7 @@ gun
 h
 habu-k1.5.tsv
 high
+hold
 item
 keep
 kills_per_round

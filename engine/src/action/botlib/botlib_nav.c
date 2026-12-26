@@ -2898,6 +2898,8 @@ qboolean BOTLIB_DijkstraPath(edict_t* ent, int from, int to, qboolean path_rando
 				cost *= 1.0f + nodes[t].weight;
 			if (ent && BOTLIB_LadderStallBlocked(ent, n, t))
 				continue;
+			if (ent && BOTLIB_ClimbNotForTeam(ent, n, t))
+				continue;
 			// This bot just failed to make progress along this link
 			if (ent && BOTLIB_LinkAvoided(ent, n, t))
 				cost *= BOTLIB_LadderStallAvoided(ent, n, t) ? 1000.0f : 30.0f;

@@ -2864,7 +2864,7 @@ void BOTLIB_Healing(edict_t* self, usercmd_t* ucmd)
 		// 2) Bandage immediately if no nearby enemies
 		// 3) Delayed bandaging when no enemy in sight
 
-		if (self->client->bandaging == 0) // Not already bandaging
+		if (self->client->bandaging == 0 && !BOTLIB_BleedsOut(self)) // Not already bandaging
 		{
 			// bot_pers 32: the wait from the last hit is the player's own (each hit draws afresh)
 			if (BOTLIB_PersBits())

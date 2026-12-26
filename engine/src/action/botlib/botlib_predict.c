@@ -755,6 +755,7 @@ qboolean BOTLIB_ClimbSearch(const vec3_t takeoff, float yaw, const vec3_t land, 
 	static const float yo[] = { 0, 8, -8, 16, -16 };
 	float r = DEG2RAD(yaw);
 	vec3_t f = { cosf(r), sinf(r), 0 }, sd = { -sinf(r), cosf(r), 0 };
+	const qboolean loose = ((int)gi.cvar("bot_dclimb", "0", 0)->value & (16 | 4)) == (16 | 4);
 	for (int a = 0; a < (int)(sizeof(along) / sizeof(along[0])); a++)
 		for (int l = 0; l < (int)(sizeof(lat) / sizeof(lat[0])); l++)
 		{
@@ -775,6 +776,25 @@ qboolean BOTLIB_ClimbSearch(const vec3_t takeoff, float yaw, const vec3_t land, 
 			{
 				if (!climb_sim(s, yaw + yo[y], land, NULL))
 					continue;
+				if (loose)
+				{
+					// bot_dclimb 16 (with 4): the live run jumps only when the sim from its own state lands, at one of four moments
+					// a frame (7.5 u apart) in up to three passes: 4 take-offs in a row, 1 u apart, are enough here
+					const float wy = DEG2RAD(yaw + yo[y]);
+					int row = 1;
+					for (int side = -1; side <= 1; side += 2)
+						for (int w = 1; w <= 3 && row < 4; w++, row++)
+						{
+							vec3_t sw = { s[0] + side * w * cosf(wy), s[1] + side * w * sinf(wy), s[2] };
+							if (!climb_sim(sw, yaw + yo[y], land, NULL))
+								break;
+						}
+					if (row < 4)
+						continue;
+					VectorCopy(s, s_out);
+					*yaw_out = yaw + yo[y];
+					return true;
+				}
 				// the live run checks its take-off every 7.5 u (a 25 ms sub-step at 300 u/s): keep only take-offs that land from
 				// 6 u before and after too, not a 1-2 u fluke of the 10 Hz physics
 				float ry = DEG2RAD(yaw + yo[y]);

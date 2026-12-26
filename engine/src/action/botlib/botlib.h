@@ -331,6 +331,7 @@ qboolean BOTLIB_PlainLink(int a, int b);
 qboolean BOTLIB_StepLink(int a, int b);
 qboolean BOTLIB_SubGroundFrame(const pmove_state_t *s, const usercmd_t *c);	// bot_dclimb 4: runs a climb frame as sub-step ClientThinks (true = done)
 qboolean BOTLIB_ClimbIs(int from, int to);	// bot_dclimb: the link is a climb with a replay (botlib_human.c)
+qboolean BOTLIB_ClimbNotForTeam(const edict_t *ent, int from, int to);	// bot_dclimb_team: the climb is the other team's (tests)
 void BOTLIB_ClimbsRepair(void);	// bot_dclimb 1: links up people's double-jump climbs from <bot_dclimb_dir>/<map>.climbs (after the up-links)
 void BOTLIB_UplinkReplayReset(void);
 qboolean BOTLIB_UplinkReplayActive(edict_t* self);
@@ -997,6 +998,7 @@ void BOTLIB_HabULegs(edict_t *self, float *u);
 void BOTLIB_HabCmd(edict_t *self, usercmd_t *ucmd);
 struct bot_intent_s;
 int BOTLIB_BandBits(void);										// bot_band (botlib_bandage.c): people's movement while bandaging
+qboolean BOTLIB_BleedsOut(edict_t *self);						// bot_bleedout 1: the bleeding kills before a bandage would stop it
 qboolean BOTLIB_BandNoCrouch(void);								// bit 1: no forced crouch while the weapon is down
 qboolean BOTLIB_BandOwns(edict_t *self);						// with bot_band: the weapon is down, no stop to shoot and no strafe out of a stand
 void BOTLIB_BandIntent(edict_t *self, struct bot_intent_s *in);	// bit 2: the style's draw, and its hold in the arbiter

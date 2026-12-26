@@ -4186,6 +4186,16 @@ qboolean BOTLIB_ClimbIs(int from, int to)
 	return false;
 }
 
+// bot_dclimb_team 1 or 2, for tests of one team against the other: only that team takes the climbs (0 = both)
+qboolean BOTLIB_ClimbNotForTeam(const edict_t *ent, int from, int to)
+{
+	static cvar_t *cv;
+
+	if (!cv)
+		cv = gi.cvar("bot_dclimb_team", "0", 0);
+	return cv->value > 0.f && ent->client && ent->client->resp.team != (int)cv->value && BOTLIB_ClimbIs(from, to);
+}
+
 // The link's simulated take-off point and variant (from the mined human take-off)
 qboolean BOTLIB_UplinkTakeoff(int from, int to, vec3_t out, int *variant)
 {

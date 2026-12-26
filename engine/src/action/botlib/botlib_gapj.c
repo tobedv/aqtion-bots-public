@@ -22,6 +22,9 @@
 // A line "timed": in this file a jump that costs health is free only when the bot lands before the go; later it has its live price, and a
 //   bot on its way to one looks once for another route
 //
+// A line "hold": the ordinary jump code never jumps over a link of the file whose fall costs GJ_HOLD_DMG or more. A bot refused at the start (a mate in front) while the link
+//   was still its next one reached the node in the same frame and jumped there from the wrong heading
+//
 // A line "top <x> <y> <z>": a ladder's top. A bot on a ladder link within GJ_TOP of it may step over the edge (512 would hold it there).
 //
 // A line "twice <jump>": a double jump: up onto something low on the way, and off it again at once while still rising. The second is the last.
@@ -69,6 +72,7 @@
 #define GJ_ALIAS	32
 #define GJ_LINE_S	3		// s to line up at a sill
 #define GJ_QUEUE_S	1.2f	// s to wait for a mate in the way
+#define GJ_HOLD_DMG	50.f	// word "hold": flat gaps may be taken the ordinary way, big falls not
 #define GJ_OPEN_S	3.f		// s after the go: the way out is still the countdown's
 #define GJ_GROUP	1000	// from here on: a jump that is its own group
 #define GJ_MASK		(MASK_PLAYERSOLID & ~CONTENTS_MONSTER)	// mates move on: not planned around
@@ -136,6 +140,8 @@ static gj_bot_t gj_bot[MAX_EDICTS];
 static float gj_own[GJ_MAX][GJ_MAXP + 1];	// 0 = not known, else the share + 1
 static gj_plan_t gj_won[GJ_MAX][2][GJ_WON];	// [from standing, from the move]
 static qboolean gj_timed;	// the file has a line "timed"
+static qboolean gj_hold;	// ... "hold"
+static int gj_held;
 static struct { qboolean ok, stand, ladder, twice, rim; float t, miss, back, dead; } gj_price[GJ_MAX];
 static struct { int at, health, enemy, landing, mate, place; } gj_no[GJ_MAX];	// links reached, and not taken because of
 static gj_sill_t gj_sill[GJ_MAX];
@@ -739,7 +745,7 @@ void BOTLIB_GapLinks(void)
 {
 	BOTLIB_GapViewSet(0);
 	gj_n = 0;
-	gj_timed = gj_view = false;
+	gj_timed = gj_hold = gj_view = false;
 	gj_ncut = gj_ntop = 0;
 	Q_strlcpy(gj_map, level.mapname, sizeof(gj_map));
 	if (!(gj_bits() & 3) || !bot_gapj_dir->string[0])
@@ -779,6 +785,11 @@ void BOTLIB_GapLinks(void)
 		if (!strncmp(line, "view", 4))
 		{
 			gj_view = true;
+			continue;
+		}
+		if (!strncmp(line, "hold", 4))
+		{
+			gj_hold = true;
 			continue;
 		}
 		if (!strncmp(line, "timed", 5))
@@ -1826,6 +1837,15 @@ static struct { int frames, stops, steers, lost; } gj_g[MAX_EDICTS];
 
 void BOTLIB_GapGuard(edict_t *self, usercmd_t *ucmd)
 {
+	if (gj_hold && ucmd->upmove > 0 && self->groundentity && gj_n && !strcmp(gj_map, level.mapname) && (gj_bits() & 256) && self->bot.state == BOT_MOVE_STATE_MOVE)
+	{
+		const int k = gj_link(self->bot.current_node, self->bot.next_node);
+		if (k >= 0 && !gj_sill[k].ok && gj[k].dmg >= GJ_HOLD_DMG)
+		{
+			ucmd->forwardmove = ucmd->sidemove = ucmd->upmove = 0;
+			gj_held++;
+		}
+	}
 	if (!(gj_bits() & 512) || !gj_n || strcmp(gj_map, level.mapname) || !IS_ALIVE(self) || self->waterlevel || self->bot.touching_ladder || gj_at_top(self))
 		return;
 	const float yaw = SHORT2ANGLE(ucmd->angles[YAW] + self->client->ps.pmove.delta_angles[YAW]);
@@ -1880,7 +1900,7 @@ void BOTLIB_GapGuardSum(void)
 		a += gj_g[i].steers;
 		l += gj_g[i].lost;
 	}
-	gi.dprintf("GAPJ guard frames %d stopped %d steered in the air %d nothing helps %d\n", f, s, a, l);
+	gi.dprintf("GAPJ guard frames %d stopped %d steered in the air %d nothing helps %d held %d\n", f, s, a, l, gj_held);
 }
 
 static void gj_run_cmd(edict_t *self, usercmd_t *c, int ss)
