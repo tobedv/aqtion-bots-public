@@ -19,15 +19,26 @@
 //   "cost <jump> <seconds> <share missed alive> <way back, u> <share dead, upper 95%>"
 // become links. Dearer than GJ_DEAD_MAX deaths a try = no link at all. The last line is "end": a file without it, or with a line that makes no sense, is left out. "ladder <jump>": the jump catches a ladder, climbs it and lands at its top.
 //
+// A line "shut <x y z> <x y z> [one]": the nav's own links between the nodes at these two places are left out, both ways, or with "one" only from the first to the second: an ordinary jump that bots
+//   mostly miss, where a line of the file does it
+//
+// A line "rungs": where two ladders stand close to each other, a bot takes only the face at the rung it is going for.
+//
 // A line "timed": in this file a jump that costs health is free only when the bot lands before the go; later it has its live price, and a
 //   bot on its way to one looks once for another route
 //
-// A line "hold": the ordinary jump code never jumps over a link of the file whose fall costs GJ_HOLD_DMG or more. A bot refused at the start (a mate in front) while the link
+// A line "hold [<jump> ...]": the ordinary jump code never jumps over a link of the file whose fall costs GJ_HOLD_DMG or more, or, with numbers, over these jumps' links. A bot refused at the start (a mate in front) while the link
 //   was still its next one reached the node in the same frame and jumped there from the wrong heading
+//
+// A line "past <jump> ...": narrow gaps that a fast bot slides over while it looks for a jump. One that stands on the far side is done with the jump and walks on.
 //
 // A line "top <x> <y> <z>": a ladder's top. A bot on a ladder link within GJ_TOP of it may step over the edge (512 would hold it there).
 //
 // A line "twice <jump>": a double jump: up onto something low on the way, and off it again at once while still rising. The second is the last.
+//
+// A line "step <jump> [<u>]": up onto something that stands on the floor it starts from: the first take-off is the last, though there is floor ahead.
+//   The margin is the one inside its rectangle, no floor is asked for beside the feet: a beam is narrower than that. From the landing
+//   it walks on along the rectangle's direction while its route leads up.
 //
 // A line "rim <jump>": it lands on something narrow, so a margin of 8 u is taken at once, not only after 2 s.
 //
@@ -72,6 +83,7 @@
 #define GJ_ALIAS	32
 #define GJ_LINE_S	3		// s to line up at a sill
 #define GJ_QUEUE_S	1.2f	// s to wait for a mate in the way
+#define GJ_PAST		32.f	// word "past": this far beyond the take-off point is the other side (a hull rests up to 16 u over an edge)
 #define GJ_HOLD_DMG	50.f	// word "hold": flat gaps may be taken the ordinary way, big falls not
 #define GJ_OPEN_S	3.f		// s after the go: the way out is still the countdown's
 #define GJ_GROUP	1000	// from here on: a jump that is its own group
@@ -114,6 +126,9 @@ typedef struct
 	float best_m, take_v;
 	gj_pol_t pol;
 	int hp0, replans, air_t0;
+	int hp1, shot;	// bit 8: health and velocity as the last command left them; shots took health (more than bleeding does) or pushed
+	qboolean fell;	// ... this frame's commands landed, the loss after them is the fall's
+	vec3_t v1;
 	int roll_round[GJ_MAX], avoid_until[GJ_MAX], late_round[GJ_MAX];
 	int best_n;	// steps of the best plan until it lands
 	qboolean relied;	// begun as a free fall
@@ -139,10 +154,21 @@ static char gj_map[MAX_QPATH];
 static gj_bot_t gj_bot[MAX_EDICTS];
 static float gj_own[GJ_MAX][GJ_MAXP + 1];	// 0 = not known, else the share + 1
 static gj_plan_t gj_won[GJ_MAX][2][GJ_WON];	// [from standing, from the move]
+#define GJ_SHUTS	16
+static float gj_shut[GJ_SHUTS][6];
+static qboolean gj_shut_one[GJ_SHUTS];
+static int gj_nshut;
+#define GJ_ALONG_S	0.8f
+#define GJ_ALONG	150.f	// u beyond the landing's middle, the time is for these
+static struct { int until, k; } gj_walk[MAX_EDICTS];
+static qboolean gj_rungs_word;	// the file has a line "rungs"
 static qboolean gj_timed;	// the file has a line "timed"
 static qboolean gj_hold;	// ... "hold"
+static qboolean gj_past_at[GJ_MAX];	// "past" with this jump's number
+static qboolean gj_hold_at[GJ_MAX];	// ... "hold" with this jump's number
 static int gj_held;
-static struct { qboolean ok, stand, ladder, twice, rim; float t, miss, back, dead; } gj_price[GJ_MAX];
+static struct { int t0, k, deaths; vec3_t at; } gj_hs[MAX_CLIENTS + 1];	// bit 8: what a held bot does next
+static struct { qboolean ok, stand, ladder, twice, step, rim; float t, miss, back, dead, along; } gj_price[GJ_MAX];
 static struct { int at, health, enemy, landing, mate, place; } gj_no[GJ_MAX];	// links reached, and not taken because of
 static gj_sill_t gj_sill[GJ_MAX];
 static struct { int from, to, k; } gj_alias[GJ_ALIAS];	// the nav's own links through a sill's opening
@@ -254,7 +280,7 @@ static void gj_cmd(const gj_jump_t *j, const gj_plan_t *p, gj_pol_t *s, const ve
 	else if (ground && s->t >= p->d && !s->prev_up)
 	{
 		up = true;
-		s->last = gj_price[j - gj].twice ? s->flew : !gj_floor(o[0] + v[0] * 0.66f, o[1] + v[1] * 0.66f, o[2], 40.f);
+		s->last = gj_price[j - gj].step || (gj_price[j - gj].twice ? s->flew : !gj_floor(o[0] + v[0] * 0.66f, o[1] + v[1] * 0.66f, o[2], 40.f));
 		s->flew = true;
 	}
 	vec3_t aim;
@@ -369,7 +395,7 @@ static float gj_inside(const gj_jump_t *j, const vec3_t o)
 	if (fabsf(o[2] - j->land[2]) > 24.f)
 		return -999.f;
 	float m = fminf(j->ldepth - fabsf(a), j->lwidth - fabsf(b));
-	for (int i = 0; i < 12 && m > 0.f; i++)
+	for (int i = 0; i < 12 && m > 0.f && !gj_price[j - gj].step; i++)
 	{
 		static const float d[] = { 8.f, 20.f, 36.f };
 		if (!gj_floor(o[0] + (i % 4 == 0) * d[i / 4] - (i % 4 == 1) * d[i / 4], o[1] + (i % 4 == 2) * d[i / 4] - (i % 4 == 3) * d[i / 4], o[2] + 18.f, 40.f))
@@ -741,11 +767,39 @@ static qboolean gj_sane(const float *v, int n, float most)
 }
 
 // After the nav and its other links (botlib_nodes.c)
+qboolean BOTLIB_GapRungs(void)
+{
+	return gj_rungs_word && gj_n && !strcmp(gj_map, level.mapname);
+}
+
+static void gj_shut_links(int i)
+{
+	const int a = gj_near(gj_shut[i], 32.f), b = gj_near(gj_shut[i] + 3, 32.f);
+	int n = 0;
+	for (int s = 0; s < (gj_shut_one[i] ? 1 : 2) && a != INVALID && b != INVALID; s++)
+	{
+		const int f = s ? b : a, t = s ? a : b;
+		for (int l = 0; l < nodes[f].num_links; l++)
+			if (nodes[f].links[l].targetNode == t)
+			{
+				BOTLIB_HUMAN_RemoveLink(f, l--);
+				n++;
+			}
+	}
+	if (!n)
+		gi.dprintf("GAPJ ERROR shut %d: no link there\n", i);
+	else if (gj_bits() & 8)
+		Com_Printf("GAPJ shut %d node %d - %d, %d links\n", i, a, b, n);
+}
+
 void BOTLIB_GapLinks(void)
 {
 	BOTLIB_GapViewSet(0);
 	gj_n = 0;
 	gj_timed = gj_hold = gj_view = false;
+	memset(gj_hold_at, 0, sizeof(gj_hold_at));
+	memset(gj_past_at, 0, sizeof(gj_past_at));
+	memset(gj_hs, 0, sizeof(gj_hs));
 	gj_ncut = gj_ntop = 0;
 	Q_strlcpy(gj_map, level.mapname, sizeof(gj_map));
 	if (!(gj_bits() & 3) || !bot_gapj_dir->string[0])
@@ -754,6 +808,9 @@ void BOTLIB_GapLinks(void)
 	memset(gj_won_n, 0, sizeof(gj_won_n));
 	memset(gj_c, 0, sizeof(gj_c));
 	memset(gj_own, 0, sizeof(gj_own));
+	gj_nshut = 0;
+	gj_rungs_word = false;
+	memset(gj_walk, 0, sizeof(gj_walk));
 	memset(gj_price, 0, sizeof(gj_price));
 	memset(gj_sill, 0, sizeof(gj_sill));
 	gj_alias_n = 0;
@@ -789,7 +846,46 @@ void BOTLIB_GapLinks(void)
 		}
 		if (!strncmp(line, "hold", 4))
 		{
-			gj_hold = true;
+			char *p = line + 4, *e;
+			qboolean any = false;
+			for (long v = strtol(p, &e, 10); e != p; p = e, v = strtol(p, &e, 10))
+			{
+				any = true;
+				if (v >= 0 && v < GJ_MAX)
+					gj_hold_at[v] = true;
+				else
+					gi.dprintf("GAPJ ERROR hold: no jump %ld\n", v);
+			}
+			if (!any)
+				gj_hold = true;
+			continue;
+		}
+		if (!strncmp(line, "past", 4))
+		{
+			char *p = line + 4, *e;
+			for (long v = strtol(p, &e, 10); e != p; p = e, v = strtol(p, &e, 10))
+			{
+				if (v >= 0 && v < GJ_MAX)
+					gj_past_at[v] = true;
+				else
+					gi.dprintf("GAPJ ERROR past: no jump %ld\n", v);
+			}
+			continue;
+		}
+		float sv[6];
+		if (sscanf(line, "shut %f %f %f %f %f %f", &sv[0], &sv[1], &sv[2], &sv[3], &sv[4], &sv[5]) == 6)
+		{
+			bad = gj_nshut == GJ_SHUTS || !gj_sane(sv, 6, 16384.f);
+			if (!bad)
+			{
+				gj_shut_one[gj_nshut] = strstr(line, " one") != NULL;
+				memcpy(gj_shut[gj_nshut++], sv, sizeof(sv));
+			}
+			continue;
+		}
+		if (!strncmp(line, "rungs", 5))
+		{
+			gj_rungs_word = true;
 			continue;
 		}
 		if (!strncmp(line, "timed", 5))
@@ -902,6 +998,16 @@ void BOTLIB_GapLinks(void)
 				gj_price[k].stand = true;
 			continue;
 		}
+		float along = GJ_ALONG;
+		if (sscanf(line, "step %d %f", &k, &along) >= 1)
+		{
+			if (k >= 0 && k < GJ_MAX)
+			{
+				gj_price[k].step = true;
+				gj_price[k].along = Q_clipf(along, 0.f, 600.f);
+			}
+			continue;
+		}
 		if (sscanf(line, "twice %d", &k) == 1)
 		{
 			if (k >= 0 && k < GJ_MAX)
@@ -948,6 +1054,8 @@ void BOTLIB_GapLinks(void)
 			gj_salt = rand();	// only then: the game's own numbers stay as they are for other files
 			break;
 		}
+	for (int i = 0; i < gj_nshut; i++)
+		gj_shut_links(i);
 	const int closed = gj_bits() & 512 ? gj_close_holes() : 0;
 	for (int k = 0; k < gj_n; k++)
 	{
@@ -1420,11 +1528,16 @@ static void gj_reroute(edict_t *self)
 static void gj_end(edict_t *self, gj_bot_t *b, const char *what)
 {
 	if (gj_bits() & 8)
-		gi.dprintf("GAPJ end bot %d jump %d %s t %.1f form %d in %.0f stops %d plan d %d h %.0f s %.0f g %.2f a %.0f f %d side %d replans %d take-off %.0f u/s at %.0f %.0f %.0f hp %d lca %d\n",
+		gi.dprintf("GAPJ end bot %d jump %d %s t %.1f form %d in %.0f stops %d plan d %d h %.0f s %.0f g %.2f a %.0f f %d side %d replans %d take-off %.0f u/s at %.0f %.0f %.0f hp %d lca %d shot %d\n",
 			(int)(self - g_edicts), b->k, what, (level.framenum - b->t0) / (float)HZ, b->plan.m, b->in_v, b->stops, b->plan.d, b->plan.h, b->plan.s, b->plan.g, b->plan.a, b->plan.f, b->plan.s0, b->replans,
-			b->take_v, self->s.origin[0], self->s.origin[1], self->s.origin[2], self->health - b->hp0, lights_camera_action);
+			b->take_v, self->s.origin[0], self->s.origin[1], self->s.origin[2], self->health - b->hp0, lights_camera_action, b->shot);
 	if (gj_price[b->k].ladder && self->groundentity)
 		self->bot.touching_ladder = false;	// last looked at on the rungs
+	if (gj_price[b->k].step && what[0] == 'l')
+	{
+		gj_walk[self - g_edicts].until = level.framenum + GJ_ALONG_S * HZ * gj_price[b->k].along / GJ_ALONG;
+		gj_walk[self - g_edicts].k = b->k;
+	}
 	b->phase = GJ_OFF;
 	b->avoid_until[b->k] = level.framenum + (gj_out[b->k] ? 1 : 10) * HZ;
 	gj_reroute(self);
@@ -1452,7 +1565,10 @@ static void gj_begin(edict_t *self, gj_bot_t *b, int k, int phase)
 	b->t0 = b->last_frame = b->find_t0 = level.framenum;
 	b->cand = b->replans = b->stops = 0;
 	b->best_m = -1.f;
-	b->hp0 = self->health;
+	b->hp0 = b->hp1 = self->health;
+	b->shot = 0;
+	b->fell = false;
+	VectorCopy(self->velocity, b->v1);
 	b->best_n = 0;
 	b->relied = gj_timed && gj[k].dmg > 0.f && lights_camera_action > 0 && gj_free(self, k, 0.f);
 	b->take_v = 0.f;
@@ -1835,15 +1951,71 @@ static qboolean gj_at_top(edict_t *self)
 
 static struct { int frames, stops, steers, lost; } gj_g[MAX_EDICTS];
 
+// bit 8: how a held bot got on, once it has
+static void gj_held_note(edict_t *self)
+{
+	const int i = (int)(self - g_edicts);
+	if (i > MAX_CLIENTS || !gj_hs[i].t0)
+		return;
+	const gj_bot_t *b = &gj_bot[i];
+	const float s = (level.framenum - gj_hs[i].t0) / (float)HZ;
+	const char *what = NULL;
+	if (self->client->resp.deaths != gj_hs[i].deaths)
+		what = "died";
+	else if (b->phase != GJ_OFF && b->phase != GJ_SEARCH)
+		what = b->k == gj_hs[i].k ? "takes the jump" : "takes another jump";
+	else if (self->s.origin[2] < gj_hs[i].at[2] - 100.f)
+		what = "is below";
+	else if (VectorDistance(self->s.origin, gj_hs[i].at) > 96.f)
+		what = "goes another way";
+	else if (s > 10.f)
+		what = "still stands";
+	if (what)
+	{
+		gi.dprintf("GAPJ held bot %d jump %d %s after %.1f s lca %d\n", i, gj_hs[i].k, what, s, lights_camera_action);
+		gj_hs[i].t0 = 0;
+	}
+}
+
+// "step": on along the thing it landed on while the route leads up, a fight's side steps would take the bot off it
+static void gj_walk_on(edict_t *self, usercmd_t *c)
+{
+	const int e = self - g_edicts, n = self->bot.next_node;
+	if (!gj_n || level.framenum > gj_walk[e].until || strcmp(gj_map, level.mapname))
+		return;
+	const gj_jump_t *j = &gj[gj_walk[e].k];
+	const float r = DEG2RAD(j->lyaw), dx = self->s.origin[0] - j->land[0], dy = self->s.origin[1] - j->land[1], a = dx * cosf(r) + dy * sinf(r), b = -dx * sinf(r) + dy * cosf(r);
+	if (n == INVALID || n >= numnodes || nodes[n].origin[2] < j->land[2] || !IS_ALIVE(self) || a > gj_price[gj_walk[e].k].along || fabsf(b) > 48.f)
+	{
+		gj_walk[e].until = 0;
+		return;
+	}
+	const float rel = r - atan2f(b, 64.f) - DEG2RAD(SHORT2ANGLE(c->angles[YAW] + self->client->ps.pmove.delta_angles[YAW]));
+	c->forwardmove = (short)(SPEED_RUN * cosf(rel));
+	c->sidemove = (short)(-SPEED_RUN * sinf(rel));
+	c->upmove = 0;
+}
+
 void BOTLIB_GapGuard(edict_t *self, usercmd_t *ucmd)
 {
-	if (gj_hold && ucmd->upmove > 0 && self->groundentity && gj_n && !strcmp(gj_map, level.mapname) && (gj_bits() & 256) && self->bot.state == BOT_MOVE_STATE_MOVE)
+	gj_walk_on(self, ucmd);
+	if (gj_n && (gj_bits() & 8))
+		gj_held_note(self);
+	if (ucmd->upmove > 0 && self->groundentity && gj_n && !strcmp(gj_map, level.mapname) && (gj_bits() & 256) && self->bot.state == BOT_MOVE_STATE_MOVE)
 	{
 		const int k = gj_link(self->bot.current_node, self->bot.next_node);
-		if (k >= 0 && !gj_sill[k].ok && gj[k].dmg >= GJ_HOLD_DMG)
+		if (k >= 0 && !gj_sill[k].ok && (gj_hold_at[k] || (gj_hold && gj[k].dmg >= GJ_HOLD_DMG)))
 		{
 			ucmd->forwardmove = ucmd->sidemove = ucmd->upmove = 0;
 			gj_held++;
+			const int i = (int)(self - g_edicts);
+			if (i <= MAX_CLIENTS && !gj_hs[i].t0)
+			{
+				gj_hs[i].t0 = level.framenum;
+				gj_hs[i].k = k;
+				gj_hs[i].deaths = self->client->resp.deaths;
+				VectorCopy(self->s.origin, gj_hs[i].at);
+			}
 		}
 	}
 	if (!(gj_bits() & 512) || !gj_n || strcmp(gj_map, level.mapname) || !IS_ALIVE(self) || self->waterlevel || self->bot.touching_ladder || gj_at_top(self))
@@ -1908,8 +2080,12 @@ static void gj_run_cmd(edict_t *self, usercmd_t *c, int ss)
 	self->client->ps.pmove.pm_time = gj_rung ? 0 : c->msec / 8;
 	gj_rung = false;
 	botlib_sub_quiet = ss < GJ_SUB - 1;	// weapon think and jump kick once a frame
+	const qboolean air = !self->groundentity;
 	ClientThink(self, c);
 	botlib_sub_quiet = false;
+	gj_bot[self - g_edicts].hp1 = self->health;
+	gj_bot[self - g_edicts].fell = (air && self->groundentity) || (ss && gj_bot[self - g_edicts].fell);
+	VectorCopy(self->velocity, gj_bot[self - g_edicts].v1);
 }
 
 // Given up: the bot goes on with its route
@@ -2054,6 +2230,14 @@ static qboolean gj_sill_think(edict_t *self, gj_bot_t *b)
 	return true;
 }
 
+// "past": on the far side of a narrow gap
+static qboolean gj_past(const gj_jump_t *j, const vec3_t o)
+{
+	const float x = j->land[0] - j->take[0], y = j->land[1] - j->take[1];
+	const float on = fabsf(x) > fabsf(y) ? (o[0] - j->take[0]) * (x > 0.f ? 1.f : -1.f) : (o[1] - j->take[1]) * (y > 0.f ? 1.f : -1.f);	// gaps lie along an axis, jumps slant over them
+	return on >= GJ_PAST && fminf(fabsf(o[2] - j->take[2]), fabsf(o[2] - j->land[2])) <= 24.f;
+}
+
 // BOTLIB_Think, after the perception: true = the frame was the executor's
 qboolean BOTLIB_GapThink(edict_t *self)
 {
@@ -2069,7 +2253,11 @@ qboolean BOTLIB_GapThink(edict_t *self)
 		if (b->phase == GJ_OFF)
 			return false;
 	}
+	if ((gj_bits() & 8) && b->phase == GJ_RUN && !b->fell && b->last_frame == level.framenum - 1 && (self->health < b->hp1 - 5 || hypotf(self->velocity[0] - b->v1[0], self->velocity[1] - b->v1[1]) > 20.f))
+		b->shot++;
 	b->last_frame = level.framenum;
+	if (gj_bits() & 8)
+		gj_held_note(self);
 	const clock_t clk = clock();
 	if (gj_bits() & 128)
 		gi.dprintf("GAPJ at %d ph %d mv %d %.0f %.0f %.0f v %.0f %.0f best %.0f cand %d\n", level.framenum, b->phase, b->moving, self->s.origin[0], self->s.origin[1], self->s.origin[2], self->velocity[0], self->velocity[1], b->best_m, b->cand);
@@ -2087,6 +2275,14 @@ qboolean BOTLIB_GapThink(edict_t *self)
 	{
 		const float sp = sqrtf(self->velocity[0] * self->velocity[0] + self->velocity[1] * self->velocity[1]);
 		const qboolean up = !self->groundentity && !(self->client->ps.pmove.pm_flags & PMF_ON_GROUND);
+		if (gj_past_at[b->k] && !up && gj_past(j, self->s.origin))
+		{
+			for (int i = 0; i < gj_n; i++)	// nor straight back over the same gap
+				if (i != b->k && gj_past_at[i] && VectorDistanceXY(self->s.origin, gj[i].start) < 256.f)
+					b->avoid_until[i] = level.framenum + 10 * HZ;
+			gj_end(self, b, "past");
+			return false;
+		}
 		if ((up && !b->moving && sp < 1.f) || (up && self->s.origin[2] < fminf(j->start[2], j->take[2]) - 40.f) || (lights_camera_action <= 0 && self->bot.see_enemies && !gj_out[b->k]))
 		{
 			gj_end(self, b, "disturbed");

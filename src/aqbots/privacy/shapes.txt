@@ -1,20 +1,27 @@
 .cdx	drop n*20
 .cdxa	appr n+
+.climbs	loose
 .climbs	n*8
 .gapj	cost n*5
 .gapj	cut n*4
 .gapj	end
 .gapj	hold
+.gapj	hold n*4
 .gapj	ladder n
 .gapj	n*17
 .gapj	out n
 .gapj	own n ID n
+.gapj	past n*2
 .gapj	plan n*12
 .gapj	rim n
 .gapj	roll n
 .gapj	roll n*2
+.gapj	rungs
+.gapj	shut n*6
+.gapj	shut n*6 one
 .gapj	sill n
 .gapj	stand n
+.gapj	step n*2
 .gapj	timed
 .gapj	top n*3
 .gapj	twice n

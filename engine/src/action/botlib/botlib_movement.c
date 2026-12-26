@@ -5389,6 +5389,7 @@ void BOTLIB_ClimbFace(edict_t* self)
 		return;
 
 	// The nearest ladder face in a sweep of the real hull
+	const qboolean rungs = to_rung && BOTLIB_GapRungs();
 	float best = 1.f;
 	vec3_t face = { 0 };
 	for (int i = 0; i < 16; i++)
@@ -5398,7 +5399,7 @@ void BOTLIB_ClimbFace(edict_t* self)
 		vec3_t end;
 		VectorMA(self->s.origin, 64.f, fwd, end);
 		const trace_t tr = gi.trace(self->s.origin, self->mins, self->maxs, end, self, MASK_PLAYERSOLID);
-		if (tr.fraction < best && (tr.contents & CONTENTS_LADDER))
+		if (tr.fraction < best && (tr.contents & CONTENTS_LADDER) && (!rungs || VectorDistanceXY((float *)tr.endpos, nodes[b->next_node].origin) < 40.f))
 		{
 			best = tr.fraction;
 			VectorCopy(fwd, face);

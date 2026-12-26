@@ -206,19 +206,24 @@ static int pl_pop(float *k)
 }
 static float pd_plain(int from, int to, qboolean *via_ladder)
 {
+	// kept from map to map, as its size is: TAG_LEVEL memory is gone after a map change
 	if (pl_cap < numnodes)
 	{
+		gi.TagFree(pl_w);
+		gi.TagFree(pl_heap);
+		gi.TagFree(pl_key);
 		pl_cap = numnodes;
-		pl_w = gi.TagMalloc(sizeof(float) * pl_cap, TAG_LEVEL);
-		pl_heap = gi.TagMalloc(sizeof(int) * pl_cap * 8, TAG_LEVEL);
-		pl_key = gi.TagMalloc(sizeof(float) * pl_cap * 8, TAG_LEVEL);
+		pl_w = gi.TagMalloc(sizeof(float) * pl_cap, TAG_GAME);
+		pl_heap = gi.TagMalloc(sizeof(int) * pl_cap * 8, TAG_GAME);
+		pl_key = gi.TagMalloc(sizeof(float) * pl_cap * 8, TAG_GAME);
 	}
 	static int *prev;
 	static int prev_cap;
 	if (prev_cap < numnodes)
 	{
+		gi.TagFree(prev);
 		prev_cap = numnodes;
-		prev = gi.TagMalloc(sizeof(int) * prev_cap, TAG_LEVEL);
+		prev = gi.TagMalloc(sizeof(int) * prev_cap, TAG_GAME);
 	}
 	for (int i = 0; i < numnodes; i++)
 	{

@@ -748,14 +748,14 @@ static qboolean climb_sim(const vec3_t start, float yaw, const vec3_t land, rp_s
 }
 
 // Load time: the take-off nearest people's (along their approach line, then beside it, yaw +-16) from which the climb lands
-qboolean BOTLIB_ClimbSearch(const vec3_t takeoff, float yaw, const vec3_t land, vec3_t s_out, float *yaw_out)
+qboolean BOTLIB_ClimbSearch(const vec3_t takeoff, float yaw, const vec3_t land, qboolean loose, vec3_t s_out, float *yaw_out)
 {
 	static const float along[] = { 0, 8, -8, 16, -16, 24, -24, 32, 40, -32, 48, 56, -40, 64, 72, 80, 96 };
 	static const float lat[] = { 0, 10, -10 };
 	static const float yo[] = { 0, 8, -8, 16, -16 };
 	float r = DEG2RAD(yaw);
 	vec3_t f = { cosf(r), sinf(r), 0 }, sd = { -sinf(r), cosf(r), 0 };
-	const qboolean loose = ((int)gi.cvar("bot_dclimb", "0", 0)->value & (16 | 4)) == (16 | 4);
+	loose = loose && ((int)gi.cvar("bot_dclimb", "0", 0)->value & (16 | 4)) == (16 | 4);
 	for (int a = 0; a < (int)(sizeof(along) / sizeof(along[0])); a++)
 		for (int l = 0; l < (int)(sizeof(lat) / sizeof(lat[0])); l++)
 		{

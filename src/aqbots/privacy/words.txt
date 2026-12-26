@@ -81,6 +81,7 @@ leth-v52.tsv
 lift
 lk-k30.tsv
 look
+loose
 lp-n1.txt
 ltail-k2m19.tsv
 map
@@ -90,9 +91,11 @@ mover
 mover-1.tsv
 mq0
 n
+one
 out
 own
 p
+past
 pers-k20.tsv
 pis
 place-g8.tsv
@@ -113,6 +116,8 @@ rlline
 rlm
 roll
 round_len
+rungs
+shut
 sight0
 sight1
 sight2
@@ -123,6 +128,7 @@ snr
 spot
 spots
 stand
+step
 timed
 top
 trail

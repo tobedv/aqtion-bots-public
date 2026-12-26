@@ -305,7 +305,7 @@ void BOTLIB_UplinksRepair(void);											// bot_uplinks: add jump up-links to 
 qboolean BOTLIB_UplinkIs(int from, int to);									// Link was added by BOTLIB_UplinksRepair
 qboolean BOTLIB_UplinkTakeoff(int from, int to, vec3_t out, int *variant);			// bot_uplinks: simulated human take-off point and variant of an added up-link
 void BOTLIB_UplinkReplayStore(int from, int to, const vec3_t start, const vec3_t target, int variant);	// Load time: keep the sim's per-frame usercmds of an up-link
-qboolean BOTLIB_ClimbSearch(const vec3_t takeoff, float yaw, const vec3_t land, vec3_t s_out, float *yaw_out);	// bot_dclimb: take-off on people's approach line from which the re-jump climb lands
+qboolean BOTLIB_ClimbSearch(const vec3_t takeoff, float yaw, const vec3_t land, qboolean loose, vec3_t s_out, float *yaw_out);	// bot_dclimb: take-off on people's approach line from which the re-jump climb lands
 qboolean BOTLIB_ClimbStore(int from, int to, const vec3_t start, float yaw, const vec3_t land);	// bot_dclimb: keep the climb for the (reactive) replay
 void BOTLIB_ClimbDebug(const vec3_t takeoff, float yaw, const vec3_t land);	// bot_dclimb 2: print the sim frames of a climb
 int BOTLIB_ClimbSubsteps(void);	// bot_dclimb 4: commands a frame during a climb (4, else 1)
@@ -1101,6 +1101,7 @@ float BOTLIB_GapCost(const edict_t *ent, int from, int to, float at_s);
 qboolean BOTLIB_GapSill(int from, int to);
 qboolean BOTLIB_GapRoll(const edict_t *ent, int group);		// a "roll" group of the .gapj: may this bot, now?
 qboolean BOTLIB_GapThink(edict_t *self);
+qboolean BOTLIB_GapRungs(void);								// the word "rungs" of the .gapj
 void BOTLIB_GapGuard(edict_t *self, usercmd_t *ucmd);
 #define GAP_VIEW_OWN	(1ull << 63)						// a "view" file's lines are for this bot (which ones: the other bits)
 void BOTLIB_GapViewFor(edict_t *self);						// the graph as this bot has it, until BOTLIB_GapViewSet(0)

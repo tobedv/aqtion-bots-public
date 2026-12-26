@@ -4420,9 +4420,15 @@ void BOTLIB_ClimbsRepair(void)
 	}
 	unsigned t0 = hum_ms();
 	int climbs = 0, no_top = 0, no_land = 0, no_base = 0, added = 0;
+	qboolean loose = false;	// a line "loose": the file's next climbs may take bot_dclimb 16's check
 	while (fgets(line, sizeof(line), f) && upl_num < UPL_MAX)
 	{
 		float to[3], yaw, land[3], cnt = 0;
+		if (!strncmp(line, "loose", 5))
+		{
+			loose = true;
+			continue;
+		}
 		if (line[0] == '#' || sscanf(line, "%f %f %f %f %f %f %f %f", &to[0], &to[1], &to[2], &yaw, &land[0], &land[1], &land[2], &cnt) < 7)
 			continue;
 		climbs++;
@@ -4449,7 +4455,7 @@ void BOTLIB_ClimbsRepair(void)
 		}
 		vec3_t s;
 		float syaw;
-		if (!BOTLIB_ClimbSearch(to, yaw, land, s, &syaw))
+		if (!BOTLIB_ClimbSearch(to, yaw, land, loose, s, &syaw))
 		{
 			no_land++;
 			Com_Printf("%s INFO: %s: climb (%.0f %.0f %.0f) yaw %.0f -> top %d: no landing\n", __func__, level.mapname, to[0], to[1], to[2], yaw, top);
