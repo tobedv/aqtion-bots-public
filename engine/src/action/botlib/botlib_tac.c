@@ -1527,7 +1527,9 @@ static void tac_threat_update(tac_team_t *t)
 		if (t->seeds[i].t < t->threat[t->seeds[i].node])
 			t->threat[t->seeds[i].node] = t->seeds[i].t;
 	tac_scale = t->kscale;
+	const unsigned long long view = BOTLIB_GapViewSet(0);	// the enemy's times, for the whole team
 	tac_dijkstra(t->threat, NULL);
+	BOTLIB_GapViewSet(view);
 	tac_scale = 1.0f;
 	for (int i = 0; i < numnodes; i++)
 		if (t->prior[i] < t->threat[i]) t->threat[i] = t->prior[i];
@@ -1922,7 +1924,11 @@ static void tac_perch_metrics(const tac_team_t *t, int node, tac_pm_t *pm)
 			seen++;
 			if (d < 700.f) close++;
 			dz += eye[2] - nodes[a].origin[2];
-			if (nseen < 6) VectorCopy(pt, seenpt[nseen++]);
+			if (nseen < 6)
+			{
+				VectorCopy(pt, seenpt[nseen]);	// a macro: no ++ in it
+				nseen++;
+			}
 		}
 		pm->cov = tested ? (float)seen / tested : 0.f;
 		pm->close = tested ? (float)close / tested : 0.f;
@@ -2063,7 +2069,8 @@ int BOTLIB_TAC_SniperWatch(edict_t *self, int node, vec3_t out[3])
 			// the cell centre can sit inside geometry: aim at standing head height above the floor under it
 			pt[2] = p->pos[2] + 8.f;
 			if (!tac_visible(eye, pt)) continue;
-			VectorCopy(pt, out[n++]);
+			VectorCopy(pt, out[n]);
+			n++;
 		}
 	if (t && t->napproach)
 	{
@@ -2077,7 +2084,8 @@ int BOTLIB_TAC_SniperWatch(edict_t *self, int node, vec3_t out[3])
 			VectorCopy(nodes[a].origin, pt);
 			pt[2] += 46.f;
 			if (!tac_visible(eye, pt)) continue;
-			VectorCopy(pt, out[n++]);
+			VectorCopy(pt, out[n]);
+			n++;
 		}
 	}
 	return n;
@@ -2274,7 +2282,8 @@ qboolean BOTLIB_TAC_Gaze(edict_t *self)
 					if (cn == INVALID || BOTLIB_TAC_SafeTime(team, cn) > 1.f) continue;	// no enemy could be there yet
 				}
 				if (!tac_visible(eye, pt)) continue;
-				VectorCopy(pt, cand[ncand++]);
+				VectorCopy(pt, cand[ncand]);	// a macro: no ++ in it
+				ncand++;
 			}
 		}
 		if (ncand)

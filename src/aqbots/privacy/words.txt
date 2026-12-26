@@ -39,6 +39,7 @@ burst2
 burstb
 by
 cost
+cut
 cv-k30r.tsv
 cx-k25.tsv
 drop
@@ -83,6 +84,7 @@ mover
 mover-1.tsv
 mq0
 n
+out
 own
 p
 pers-k20.tsv
@@ -120,6 +122,7 @@ ulegs
 up
 vhead
 vhead-2.tsv
+view
 w0
 w1
 w2

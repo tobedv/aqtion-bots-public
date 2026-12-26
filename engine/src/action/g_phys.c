@@ -108,6 +108,7 @@ qboolean SV_RunThink(edict_t *ent)
 		return false;
 	}
 	ent->think(ent);
+	BOTLIB_GapViewSet(0);	// bot_gapj "view": the lines were for that bot's turn only
 
 	return false;
 }

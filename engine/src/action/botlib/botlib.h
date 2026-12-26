@@ -1099,6 +1099,12 @@ qboolean BOTLIB_GapSill(int from, int to);
 qboolean BOTLIB_GapRoll(const edict_t *ent, int group);		// a "roll" group of the .gapj: may this bot, now?
 qboolean BOTLIB_GapThink(edict_t *self);
 void BOTLIB_GapGuard(edict_t *self, usercmd_t *ucmd);
+#define GAP_VIEW_OWN	(1ull << 63)						// a "view" file's lines are for this bot (which ones: the other bits)
+void BOTLIB_GapViewFor(edict_t *self);						// the graph as this bot has it, until BOTLIB_GapViewSet(0)
+unsigned long long BOTLIB_GapViewSet(unsigned long long v);	// 0 = the map's graph without any line; returns the view before
+unsigned long long BOTLIB_GapViewId(void);
+unsigned long long BOTLIB_GapViewAll(void);					// every line open
+void BOTLIB_GapWay(const edict_t *self, qboolean found);		// counts route requests by team, for the log
 void BOTLIB_HUMAN_RemoveLink(int a, int l);
 int BOTLIB_LadBits(void);										// bot_lad (botlib_ladder.c): ladder use at people's level
 void BOTLIB_LadderRouteBegin(edict_t* ent);

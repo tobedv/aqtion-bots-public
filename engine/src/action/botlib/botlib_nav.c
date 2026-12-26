@@ -839,9 +839,11 @@ qboolean BOTLIB_CanGotoNode(edict_t* self, int goal_node, qboolean path_randomiz
 				self->bot.node_list[self->bot.node_list_count] = INVALID; // Terminate
 			}
 
+			BOTLIB_GapWay(self, true);
 			return true; // Success
 		}
 	}
+	BOTLIB_GapWay(self, false);
 
 	// Failed #2 is super common, it just means that the bot cannot reach the goal node within the
 	// bounds of how long distances can be calculated. It's not a failure, just a limitation.
@@ -1909,9 +1911,10 @@ qboolean BOTLIB_DijkstraAreaPath(edict_t* ent, int from, int to, qboolean path_r
 // the graph changes (BOTLIB_NAV_GraphChanged). Goal pickers use it to skip
 // goals the pathfinder cannot reach instead of failing a Dijkstra per request.
 // ---------------------------------------------------------------------------
-#define NAV_REACH_CACHE 12
+#define NAV_REACH_CACHE 64	// by view too (bot_gapj): every bot its own
 static int nav_graph_gen = 1;
-static struct { int node, gen, nodes; byte set[MAX_PNODES]; } nav_reach_cache[NAV_REACH_CACHE];
+static struct { int node, gen, nodes; unsigned long long view; } nav_reach_cache[NAV_REACH_CACHE];
+static byte nav_reach_set[NAV_REACH_CACHE][MAX_PNODES];
 static int nav_reach_next = 0;
 
 void BOTLIB_NAV_GraphChanged(void)
@@ -1922,15 +1925,16 @@ void BOTLIB_NAV_GraphChanged(void)
 const byte *BOTLIB_NAV_ReachableFrom(int node)
 {
 	static int queue[MAX_PNODES];
+	const unsigned long long view = BOTLIB_GapViewId();
 	if (node < 0 || node >= numnodes || numnodes > MAX_PNODES)
 		return NULL;
 	for (int c = 0; c < NAV_REACH_CACHE; c++)
-		if (nav_reach_cache[c].node == node && nav_reach_cache[c].gen == nav_graph_gen && nav_reach_cache[c].nodes == numnodes)
-			return nav_reach_cache[c].set;
+		if (nav_reach_cache[c].node == node && nav_reach_cache[c].gen == nav_graph_gen && nav_reach_cache[c].nodes == numnodes && nav_reach_cache[c].view == view)
+			return nav_reach_set[c];
 
 	int slot = nav_reach_next;
 	nav_reach_next = (nav_reach_next + 1) % NAV_REACH_CACHE;
-	byte *seen = nav_reach_cache[slot].set;
+	byte *seen = nav_reach_set[slot];
 	memset(seen, 0, numnodes);
 	int qh = 0, qt = 0;
 	seen[node] = 1;
@@ -1950,6 +1954,7 @@ const byte *BOTLIB_NAV_ReachableFrom(int node)
 	nav_reach_cache[slot].node = node;
 	nav_reach_cache[slot].gen = nav_graph_gen;
 	nav_reach_cache[slot].nodes = numnodes;
+	nav_reach_cache[slot].view = view;
 	return seen;
 }
 
@@ -1957,40 +1962,64 @@ const byte *BOTLIB_NAV_ReachableFrom(int node)
 // can get to and back from), cached per graph generation
 qboolean BOTLIB_NAV_InCore(int node)
 {
-	static int comp[MAX_PNODES], core = INVALID, gen = 0, nn = 0;
+	static struct { int comp[MAX_PNODES], core, at, gen, nn; } part[2];	// [1] = with every line of a "view" file
+	const unsigned long long view = BOTLIB_GapViewId();
 	if (node < 0 || node >= numnodes || numnodes > MAX_PNODES)
 		return false;
-	if (gen != nav_graph_gen || nn != numnodes)
+	for (int v = 0; v <= (view != 0); v++)
 	{
+		if (part[v].gen == nav_graph_gen && part[v].nn == numnodes)
+			continue;
 		static int size[MAX_PNODES];
+		int *comp = part[v].comp;
+		if (view)
+			BOTLIB_GapViewSet(v ? BOTLIB_GapViewAll() : 0);
 		int nc = BOTLIB_NAV_ComputeSCC(comp);
+		BOTLIB_GapViewSet(view);
 		memset(size, 0, sizeof(int) * (nc > 0 ? nc : 1));
 		for (int i = 0; i < numnodes; i++) if (comp[i] != INVALID) size[comp[i]]++;
-		core = INVALID;
-		for (int c = 0, best = 0; c < nc; c++) if (size[c] > best) { best = size[c]; core = c; }
-		gen = nav_graph_gen; nn = numnodes;
+		part[v].core = INVALID;
+		for (int c = 0, best = 0; c < nc; c++) if (size[c] > best) { best = size[c]; part[v].core = c; }
+		part[v].at = INVALID;
+		for (int i = 0; i < numnodes && part[v].at == INVALID; i++) if (comp[i] != INVALID && comp[i] == part[v].core) part[v].at = i;
+		part[v].gen = nav_graph_gen; part[v].nn = numnodes;
 	}
-	return core != INVALID && comp[node] == core;
+	if (part[0].core != INVALID && part[0].comp[node] == part[0].core)
+		return true;
+	// a place only the lines lead to: for the bot whose own lines go there
+	return view && part[1].core != INVALID && part[1].comp[node] == part[1].core && part[0].at != INVALID && BOTLIB_NAV_CanReach(part[0].at, node);
 }
 
 // Node in the largest dry strongly connected component (reachable from the rest of the land
 // without swimming and back); false for water nodes and for pockets only a swim leaves
 qboolean BOTLIB_NAV_InDryCore(int node)
 {
-	static int comp[MAX_PNODES], core = INVALID, gen = 0, nn = 0;
+	static struct { int comp[MAX_PNODES], core, at, gen, nn; } part[2];	// [1] = with every line of a "view" file
+	const unsigned long long view = BOTLIB_GapViewId();
 	if (node < 0 || node >= numnodes || numnodes > MAX_PNODES)
 		return false;
-	if (gen != nav_graph_gen || nn != numnodes)
+	for (int v = 0; v <= (view != 0); v++)
 	{
+		if (part[v].gen == nav_graph_gen && part[v].nn == numnodes)
+			continue;
 		static int size[MAX_PNODES];
+		int *comp = part[v].comp;
+		if (view)
+			BOTLIB_GapViewSet(v ? BOTLIB_GapViewAll() : 0);
 		int nc = BOTLIB_NAV_ComputeSCCDry(comp);
+		BOTLIB_GapViewSet(view);
 		memset(size, 0, sizeof(int) * (nc > 0 ? nc : 1));
 		for (int i = 0; i < numnodes; i++) if (comp[i] != INVALID) size[comp[i]]++;
-		core = INVALID;
-		for (int c = 0, best = 0; c < nc; c++) if (size[c] > best) { best = size[c]; core = c; }
-		gen = nav_graph_gen; nn = numnodes;
+		part[v].core = INVALID;
+		for (int c = 0, best = 0; c < nc; c++) if (size[c] > best) { best = size[c]; part[v].core = c; }
+		part[v].at = INVALID;
+		for (int i = 0; i < numnodes && part[v].at == INVALID; i++) if (comp[i] != INVALID && comp[i] == part[v].core) part[v].at = i;
+		part[v].gen = nav_graph_gen; part[v].nn = numnodes;
 	}
-	return core != INVALID && comp[node] == core;
+	if (part[0].core != INVALID && part[0].comp[node] == part[0].core)
+		return true;
+	// a place only the lines lead to: for the bot whose own lines go there
+	return view && part[1].core != INVALID && part[1].comp[node] == part[1].core && part[0].at != INVALID && BOTLIB_NAV_CanReach(part[0].at, node);
 }
 
 qboolean BOTLIB_NAV_CanReach(int from, int to)

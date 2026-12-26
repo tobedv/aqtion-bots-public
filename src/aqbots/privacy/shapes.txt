@@ -2,9 +2,11 @@
 .cdxa	appr n+
 .climbs	n*8
 .gapj	cost n*5
+.gapj	cut n*4
 .gapj	end
 .gapj	ladder n
 .gapj	n*17
+.gapj	out n
 .gapj	own n ID n
 .gapj	plan n*12
 .gapj	roll n
@@ -12,6 +14,7 @@
 .gapj	sill n
 .gapj	stand n
 .gapj	timed
+.gapj	view
 .hum	E n*7
 .hum	HUM3 MAP n*5
 .hum	n*12

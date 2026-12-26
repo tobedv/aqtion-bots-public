@@ -30,6 +30,12 @@
 //   until GJ_OPEN_S after the go, share_live from then on: the bots that MAY, not those whose way leads there. One number per bot, round and
 //   group: jumps with the same group (1 to 999) and the same shares share the answer. Without a group a jump is its own.
 //
+// A line "view" (only in a file with "roll" lines): the lines are not put into the map's graph. While a bot thinks, those it may use are in it, so
+//   that its goals, routes and moves know them; for everybody else, and for what is planned for a team, the graph is the one without the file.
+//   512 does nothing on such a map. Two more lines: "out <jump>": the only way off the place it starts from, so never closed to a bot there;
+//   "cut <x y z> <fall>": a drop that bots refuse at its edge, left out for the bots that have the lines.
+// bot_gapj_b = team 2's bits, for tests of one team against the other (-1 = as bot_gapj). A team without 4 plays as without the file.
+//
 // The bot stands in the start area while whole runs are simulated with gi.Pmove from its own state; the policy (gj_cmd) has six
 // numbers. A run starts only on a simulation that lands with a margin. The same policy then drives the bot, four 25 ms commands a
 // frame, and the rest of the run is simulated again every frame: a run that no longer lands gets another plan, or the bot brakes on
@@ -140,7 +146,17 @@ static int gj_ms_n;
 static edict_t *gj_pass;
 static qboolean gj_rung;	// the last gj_cmd climbs: the lockout below would hide the ladder from Pmove
 static float gj_bump[3];	// a disturbed copy: u aside, u/s along, u/s aside
-static cvar_t *bot_gapj, *bot_gapj_dir;
+static cvar_t *bot_gapj, *bot_gapj_dir, *bot_gapj_b;
+static qboolean gj_view;	// the file has a line "view"
+#define GJ_CUTS	8
+static struct { float at[3], fall; } gj_cut[GJ_CUTS];
+static int gj_ncut;
+#define GJ_OUTS	4
+static byte gj_outset[GJ_OUTS][MAX_PNODES], *gj_out[GJ_MAX];	// "out": the nodes this jump alone leads away from
+static int gj_nout;
+static int gj_ways[3][3];	// "view": route requests by team, [1] = found a way, [2] = none, asked with a hurt leg (no jump before the bandage)
+static int gj_goals[3][2];	// once a second and bot: its goal, [1] = can be reached
+static int gj_changed;		// turns that added or removed a link where the lines start
 
 static int gj_bits(void)
 {
@@ -148,8 +164,17 @@ static int gj_bits(void)
 	{
 		bot_gapj = gi.cvar("bot_gapj", "0", 0);
 		bot_gapj_dir = gi.cvar("bot_gapj_dir", "", 0);
+		bot_gapj_b = gi.cvar("bot_gapj_b", "-1", 0);
 	}
-	return (int)bot_gapj->value;
+	const int all = (int)bot_gapj->value | (bot_gapj_b->value >= 0.f ? (int)bot_gapj_b->value : 0);
+	return gj_view ? all & ~512 : all;
+}
+
+// Does this bot's team have the lines?
+static qboolean gj_team(const edict_t *ent)
+{
+	const int bits = gj_bits();
+	return !gj_view || !ent || !ent->client || ((bot_gapj_b->value >= 0.f && ent->client->resp.team == TEAM2 ? (int)bot_gapj_b->value : (int)bot_gapj->value) & bits & 4);
 }
 
 // its own numbers: the game's rand() stays as it is without the switch
@@ -591,6 +616,8 @@ static void gj_at(const gj_jump_t *j, const gj_sill_t *w, float along, float asi
 }
 
 // The wall's two faces and the opening's width on the line of jump k
+static void gj_view_links(void);
+
 static void gj_sill_find(int k)
 {
 	const gj_jump_t *j = &gj[k];
@@ -700,8 +727,10 @@ static qboolean gj_sane(const float *v, int n, float most)
 // After the nav and its other links (botlib_nodes.c)
 void BOTLIB_GapLinks(void)
 {
+	BOTLIB_GapViewSet(0);
 	gj_n = 0;
-	gj_timed = false;
+	gj_timed = gj_view = false;
+	gj_ncut = 0;
 	Q_strlcpy(gj_map, level.mapname, sizeof(gj_map));
 	if (!(gj_bits() & 3) || !bot_gapj_dir->string[0])
 		return;
@@ -713,6 +742,12 @@ void BOTLIB_GapLinks(void)
 	memset(gj_sill, 0, sizeof(gj_sill));
 	gj_alias_n = 0;
 	memset(gj_group, 0, sizeof(gj_group));
+	memset(gj_out, 0, sizeof(gj_out));
+	memset(gj_outset, 0, sizeof(gj_outset));
+	gj_nout = 0;
+	memset(gj_ways, 0, sizeof(gj_ways));
+	memset(gj_goals, 0, sizeof(gj_goals));
+	gj_changed = 0;
 	gj_round = gj_lca = 0;
 	memset(gj_no, 0, sizeof(gj_no));
 	char path[MAX_OSPATH + MAX_QPATH + 8], line[256];
@@ -729,6 +764,11 @@ void BOTLIB_GapLinks(void)
 		if (!strncmp(line, "end", 3))
 		{
 			whole = true;
+			continue;
+		}
+		if (!strncmp(line, "view", 4))
+		{
+			gj_view = true;
 			continue;
 		}
 		if (!strncmp(line, "timed", 5))
@@ -792,6 +832,24 @@ void BOTLIB_GapLinks(void)
 				gj_sill[k].word = true;
 			continue;
 		}
+		if (sscanf(line, "out %d", &k) == 1)
+		{
+			bad = k < 0 || k >= GJ_MAX || gj_nout == GJ_OUTS || gj_out[k];
+			if (!bad)
+				gj_out[k] = gj_outset[gj_nout++];
+			continue;
+		}
+		float cu[4];
+		if (sscanf(line, "cut %f %f %f %f", &cu[0], &cu[1], &cu[2], &cu[3]) == 4)
+		{
+			bad = gj_ncut == GJ_CUTS || !gj_sane(cu, 4, 16384.f);
+			if (!bad)
+			{
+				VectorCopy(cu, gj_cut[gj_ncut].at);
+				gj_cut[gj_ncut++].fall = cu[3];
+			}
+			continue;
+		}
 		int gr = 0;
 		const int nr = sscanf(line, "roll %d %d", &k, &gr);
 		if (nr >= 1)
@@ -833,6 +891,12 @@ void BOTLIB_GapLinks(void)
 	{
 		gi.dprintf("GAPJ ERROR %s: %s, left out\n", path, bad ? "a line that makes no sense" : whole ? "no jumps" : "no end line");
 		gj_n = 0;
+		gj_view = false;
+		return;
+	}
+	if (gj_view)
+	{
+		gj_view_links();
 		return;
 	}
 	for (int k = 0; k < gj_n; k++)
@@ -1000,10 +1064,27 @@ qboolean BOTLIB_GapSill(int from, int to)
 	return k >= 0 && gj_sill[k].ok;
 }
 
+void BOTLIB_GapWay(const edict_t *self, qboolean found)
+{
+	if (gj_view && self->client)
+		gj_ways[self->client->resp.team == TEAM2 ? 2 : 1][found ? 1 : self->client->leg_damage ? 2 : 0]++;
+}
+
 static void gj_round_clock(void)
 {
 	if (lights_camera_action > 0 && gj_lca <= 0)
+	{
+		if (gj_view && (gj_bits() & 8))
+		{
+			Com_Printf("GAPJ ways team 1 none %d found %d hurt %d team 2 none %d found %d hurt %d\n", gj_ways[1][0], gj_ways[1][1], gj_ways[1][2], gj_ways[2][0], gj_ways[2][1], gj_ways[2][2]);
+			Com_Printf("GAPJ goals team 1 out %d in %d team 2 out %d in %d changed %d\n", gj_goals[1][0], gj_goals[1][1], gj_goals[2][0], gj_goals[2][1], gj_changed);
+		}
 		gj_round++;
+		if (gj_view)	// where they stand is chance enough: the game's own numbers stay as they are
+			for (int i = 1; i <= game.maxclients; i++)
+				if (g_edicts[i].inuse && g_edicts[i].client)
+					gj_salt = (gj_salt ^ (unsigned)(int)(g_edicts[i].s.origin[0] * 8.f)) * 0x9e3779b1u ^ (unsigned)(int)(g_edicts[i].s.origin[1] * 8.f) * 0x85ebca6bu ^ gj_salt >> 15;
+	}
 	gj_lca = lights_camera_action;
 }
 
@@ -1031,6 +1112,213 @@ qboolean BOTLIB_GapRoll(const edict_t *ent, int group)
 	return true;
 }
 
+// "view": the nodes the lines start from and those of a cut, as the map has them and as the bot whose turn it is
+#define GJ_VNODES	(GJ_MAX + 64)
+static struct { int node, n, more; nodelink_t links[MAXLINKS]; } gj_vnode[GJ_VNODES];	// n links of the map, then what stood where the lines went
+static int gj_nvnode;
+static unsigned long long gj_view_now;
+
+unsigned long long BOTLIB_GapViewId(void)
+{
+	return gj_view_now;
+}
+
+unsigned long long BOTLIB_GapViewAll(void)
+{
+	unsigned long long v = GAP_VIEW_OWN;
+	for (int k = 0; k < gj_n; k++)
+		if (gj[k].from != INVALID)
+			v |= 1ull << k;
+	return v;
+}
+
+// The lines out of node i again and nothing else: what the turn changed on the map's own links (cost, type, a link more or less) stays
+static void gj_view_back(int i)
+{
+	node_t *nd = &nodes[gj_vnode[i].node];
+	const nodelink_t *was = gj_vnode[i].links;
+	nodelink_t own[MAXLINKS];
+	int n = gj_vnode[i].n;
+	qboolean same = nd->num_links == n + gj_vnode[i].more;
+	for (int l = 0; l < n && same; l++)
+		same = nd->links[l].targetNode == was[l].targetNode;
+	if (same)
+	{
+		for (int l = 0; l < n && gj_ncut; l++)
+			if (nd->links[l].targetNodeType == NODE_POI_LOOKAT)
+				nd->links[l].targetNodeType = was[l].targetNodeType;
+		memcpy(nd->links + n, was + n, gj_vnode[i].more * sizeof(own[0]));
+		nd->num_links = n;
+		return;
+	}
+	gj_changed++;
+	n = 0;
+	for (int l = 0; l < nd->num_links; l++)
+	{
+		qboolean line = false;
+		for (int k = 0; k < gj_n && !line; k++)
+			line = (gj_view_now & 1ull << k) && gj[k].from == gj_vnode[i].node && gj[k].to == nd->links[l].targetNode;
+		if (line)
+			continue;
+		own[n] = nd->links[l];
+		if (own[n].targetNodeType == NODE_POI_LOOKAT)
+			for (int o = 0; o < gj_vnode[i].n; o++)
+				if (was[o].targetNode == own[n].targetNode)
+					own[n].targetNodeType = was[o].targetNodeType;
+		n++;
+	}
+	memcpy(nd->links, own, n * sizeof(own[0]));
+	for (int l = n; l < nd->num_links; l++)
+		nd->links[l].targetNode = nd->links[l].targetNodeType = INVALID;
+	nd->num_links = n;
+}
+
+unsigned long long BOTLIB_GapViewSet(unsigned long long v)
+{
+	const unsigned long long old = gj_view_now;
+	if (v == old)
+		return old;
+	for (int i = 0; old && i < gj_nvnode; i++)
+		gj_view_back(i);
+	gj_view_now = v;
+	if (!v)
+		return old;
+	for (int i = 0; i < gj_nvnode; i++)	// copied now, not at load: a link's cost may have changed since
+	{
+		node_t *nd = &nodes[gj_vnode[i].node];
+		gj_vnode[i].n = nd->num_links;
+		gj_vnode[i].more = 0;
+		memcpy(gj_vnode[i].links, nd->links, nd->num_links * sizeof(nd->links[0]));
+		for (int c = 0; c < gj_ncut; c++)
+			for (int l = 0; VectorDistance(nd->origin, gj_cut[c].at) <= 40.f && l < nd->num_links; l++)
+				if (nd->links[l].targetNode != INVALID && fabsf(nd->origin[2] - nodes[nd->links[l].targetNode].origin[2] - gj_cut[c].fall) <= 24.f)
+					nd->links[l].targetNodeType = NODE_POI_LOOKAT;	// no way for any search, and the others keep their places
+	}
+	for (int i = 0; i < gj_nvnode; i++)
+		for (int k = 0; k < gj_n; k++)
+		{
+			if (!(v & 1ull << k) || gj[k].from != gj_vnode[i].node)
+				continue;
+			node_t *nd = &nodes[gj[k].from];
+			if (nd->num_links >= MAXLINKS)	// links added since the load: no room, no line this time
+				continue;
+			nodelink_t *l = &nd->links[nd->num_links++];
+			gj_vnode[i].links[gj_vnode[i].n + gj_vnode[i].more++] = *l;
+			l->targetNode = gj[k].to;
+			l->targetNodeType = NODE_JUMP;
+			l->cost = VectorDistance(nd->origin, nodes[gj[k].to].origin);
+		}
+	return old;
+}
+
+static void gj_vnode_add(int n)
+{
+	for (int i = 0; i < gj_nvnode; i++)
+		if (gj_vnode[i].node == n)
+			return;
+	if (gj_nvnode < GJ_VNODES)
+		gj_vnode[gj_nvnode++].node = n;
+}
+
+// After the parse of a file with "view"
+static void gj_view_links(void)
+{
+	int links = 0, rolled = 0;
+	gj_nvnode = 0;
+	for (int k = 0; k < gj_n; k++)
+	{
+		gj_jump_t *j = &gj[k];
+		int more = 0;
+		for (int i = 0; i < k; i++)
+			more += gj[i].from != INVALID && gj[i].from == j->from;
+		rolled += gj_group[k] != 0;
+		if (!gj_price[k].ok || j->from == INVALID || j->to == INVALID || j->from == j->to || gj_has_link(j->from, j->to) || nodes[j->from].num_links + more + 1 >= MAXLINKS || k >= 62)
+		{
+			gi.dprintf("GAPJ ERROR jump %d: no link\n", k);
+			j->from = j->to = INVALID;
+			continue;
+		}
+		links++;
+		gj_vnode_add(j->from);
+	}
+	if (!rolled)
+		gi.dprintf("GAPJ ERROR \"view\" without a \"roll\" line\n");
+	for (int c = 0; c < gj_ncut; c++)
+	{
+		int n = 0;
+		for (int i = 0; i < numnodes; i++)
+			for (int l = 0; nodes[i].inuse && VectorDistance(nodes[i].origin, gj_cut[c].at) <= 40.f && l < nodes[i].num_links; l++)
+				if (nodes[i].links[l].targetNode != INVALID && fabsf(nodes[i].origin[2] - nodes[nodes[i].links[l].targetNode].origin[2] - gj_cut[c].fall) <= 24.f)
+				{
+					gj_vnode_add(i);
+					n++;
+				}
+		Com_Printf("GAPJ cut %.0f %.0f %.0f fall %.0f: %d links\n", gj_cut[c].at[0], gj_cut[c].at[1], gj_cut[c].at[2], gj_cut[c].fall, n);
+	}
+	for (int k = 0; k < gj_n; k++)
+		if (gj_out[k] && gj[k].from != INVALID)
+		{
+			BOTLIB_GapViewSet(GAP_VIEW_OWN);	// the map's own graph less the cuts: what a bot has that may use no line
+			const byte *r = BOTLIB_NAV_ReachableFrom(gj[k].from);
+			BOTLIB_GapViewSet(0);
+			int n = 0;
+			for (int i = 0; i < numnodes; i++)
+				n += r[i];
+			if (n <= numnodes / 3)
+				memcpy(gj_out[k], r, numnodes);
+			else
+				gj_out[k] = NULL;
+			Com_Printf("GAPJ out %d: %d nodes%s\n", k, n, n <= numnodes / 3 ? "" : ", there are other ways");
+		}
+	for (qboolean more = true; more;)	// a landing nobody gets away from: no link
+	{
+		more = false;
+		unsigned long long outs = GAP_VIEW_OWN;
+		for (int k = 0; k < gj_n; k++)
+			if (gj_out[k] && gj[k].from != INVALID)
+				outs |= 1ull << k;
+		for (int k = 0; k < gj_n && !more; k++)
+		{
+			BOTLIB_GapViewSet(gj[k].from != INVALID ? outs | 1ull << k : 0);	// a bot may have this one and no other
+			if (gj[k].from != INVALID && gj_ahead(gj[k].to, numnodes / 3 + 1) <= numnodes / 3)
+			{
+				BOTLIB_GapViewSet(0);
+				Com_Printf("GAPJ link %d left out: no way on from the landing\n", k);
+				gj[k].from = gj[k].to = INVALID;
+				links--;
+				more = true;
+			}
+		}
+		BOTLIB_GapViewSet(0);
+	}
+	for (int k = 0; k < gj_n && (gj_bits() & 8); k++)
+		Com_Printf("GAPJ link %d node %d -> %d group %d share %.2f %.2f %s\n", k, gj[k].from, gj[k].to, gj_group[k], gj[k].share_cd, gj[k].share_live, gj[k].from == INVALID ? "no link" : "link");
+	Com_Printf("GAPJ %s: %d jumps, %d links in the bots' own view, bits %d and %d\n", level.mapname, gj_n, links, (int)bot_gapj->value, (int)bot_gapj_b->value);
+}
+
+// BOTLIB_Think: from here to the end of its turn (SV_RunThink) the graph is this bot's
+void BOTLIB_GapViewFor(edict_t *self)
+{
+	if (!gj_view || !gj_n || strcmp(gj_map, level.mapname))
+		return;
+	unsigned long long v = GAP_VIEW_OWN;
+	const int cur = self->bot.current_node, goal = self->bot.goal_node;
+	const qboolean ask = (gj_bits() & 8) && !((level.framenum + (int)(self - g_edicts)) % HZ) && IS_ALIVE(self) && team_round_going &&
+		self->bot.state == BOT_MOVE_STATE_MOVE && cur >= 0 && cur < numnodes && goal >= 0 && goal < numnodes;
+	if (!gj_team(self))
+	{
+		if (ask)
+			gj_goals[self->client->resp.team == TEAM2 ? 2 : 1][BOTLIB_NAV_CanReach(cur, goal)]++;
+		return;
+	}
+	for (int k = 0; k < gj_n; k++)
+		if (gj[k].from != INVALID && (gj_may(self, k) || (gj_out[k] && cur >= 0 && cur < numnodes && gj_out[k][cur])))
+			v |= 1ull << k;
+	BOTLIB_GapViewSet(v);
+	if (ask)
+		gj_goals[self->client->resp.team == TEAM2 ? 2 : 1][BOTLIB_NAV_CanReach(cur, goal)]++;
+}
+
 // Falls are free for a jump that begins in s seconds
 static qboolean gj_free(const edict_t *ent, int k, float s)
 {
@@ -1047,7 +1335,9 @@ float BOTLIB_GapCost(const edict_t *ent, int from, int to, float at_s)
 	const int k = gj_link(from, to);
 	if (k < 0)
 		return -1.f;
-	if (!gj_may(ent, k))
+	if (!gj_team(ent))
+		return -1.f;
+	if (!gj_view && !gj_may(ent, k))
 		return -2.f;
 	if (gj_bits() & 256)
 	{
@@ -1056,7 +1346,7 @@ float BOTLIB_GapCost(const edict_t *ent, int from, int to, float at_s)
 			return -2.f;
 		if (gj_free(ent, k, at_s))
 			return t;
-		if (ent && ent->client && (ent->client->leg_damage || ent->health <= gj[k].dmg + 25.f))
+		if (ent && ent->client && !gj_out[k] && (ent->client->leg_damage || ent->health <= gj[k].dmg + 25.f))	// the only way off stays in the plan of a hurt bot
 			return -2.f;
 		return t + gj[k].dmg * 45.f + gj_price[k].dead * 6000.f;
 	}
@@ -1093,7 +1383,7 @@ static void gj_end(edict_t *self, gj_bot_t *b, const char *what)
 	if (gj_price[b->k].ladder && self->groundentity)
 		self->bot.touching_ladder = false;	// last looked at on the rungs
 	b->phase = GJ_OFF;
-	b->avoid_until[b->k] = level.framenum + 10 * HZ;
+	b->avoid_until[b->k] = level.framenum + (gj_out[b->k] ? 1 : 10) * HZ;
 	gj_reroute(self);
 }
 
@@ -1362,9 +1652,9 @@ static void gj_link_check(edict_t *self, gj_bot_t *b)
 		wait = 1;
 	else if (self->waterlevel || self->bot.touching_ladder || (!near && !far))
 		gj_no[k].place++, wait = 2 * HZ;
-	else if (!gj_free(self, k, 0.f) && (self->client->leg_damage || self->health <= j->dmg + 25.f))
-		gj_no[k].health++, wait = 10 * HZ;
-	else if (!lca && self->bot.see_enemies)
+	else if (!gj_free(self, k, 0.f) && (self->client->leg_damage || self->health <= j->dmg + (gj_out[k] ? 0.f : 25.f)))
+		gj_no[k].health++, wait = (gj_out[k] ? 1 : 10) * HZ;
+	else if (!lca && self->bot.see_enemies && !gj_out[k])
 		gj_no[k].enemy++, wait = 3 * HZ;
 	else if (!sill)
 	{
@@ -1381,6 +1671,8 @@ static void gj_link_check(edict_t *self, gj_bot_t *b)
 	}
 	if (!at)
 		return;
+	if (gj_out[k])
+		wait = min(wait, HZ);
 	if (b->avoid_until[k] < level.framenum + wait)
 		b->avoid_until[k] = level.framenum + wait;
 	gj_reroute(self);
@@ -1699,7 +1991,7 @@ static qboolean gj_sill_think(edict_t *self, gj_bot_t *b)
 // BOTLIB_Think, after the perception: true = the frame was the executor's
 qboolean BOTLIB_GapThink(edict_t *self)
 {
-	if (!gj_n || strcmp(gj_map, level.mapname))
+	if (!gj_n || strcmp(gj_map, level.mapname) || !gj_team(self))
 		return false;
 	gj_round_clock();
 	gj_bot_t *b = &gj_bot[self - g_edicts];
@@ -1729,7 +2021,7 @@ qboolean BOTLIB_GapThink(edict_t *self)
 	{
 		const float sp = sqrtf(self->velocity[0] * self->velocity[0] + self->velocity[1] * self->velocity[1]);
 		const qboolean up = !self->groundentity && !(self->client->ps.pmove.pm_flags & PMF_ON_GROUND);
-		if ((up && !b->moving && sp < 1.f) || (up && self->s.origin[2] < fminf(j->start[2], j->take[2]) - 40.f) || (lights_camera_action <= 0 && self->bot.see_enemies))
+		if ((up && !b->moving && sp < 1.f) || (up && self->s.origin[2] < fminf(j->start[2], j->take[2]) - 40.f) || (lights_camera_action <= 0 && self->bot.see_enemies && !gj_out[b->k]))
 		{
 			gj_end(self, b, "disturbed");
 			return false;
