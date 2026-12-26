@@ -1,0 +1,154 @@
+.cdx	drop n*20
+.cdxa	appr n+
+.climbs	n*8
+.gapj	cost n*5
+.gapj	end
+.gapj	ladder n
+.gapj	n*17
+.gapj	plan n*12
+.gapj	stand n
+.gapj	timed
+.hum	E n*7
+.hum	HUM3 MAP n*5
+.hum	n*12
+.jumps	up n*6
+.lanep	ID n*3
+.lanes	AQLANES n
+.lanes	lane n*38
+.lanes	lane n*40
+.lanes	map MAP
+.lanes	spot n*5
+.lanes	spots n
+.learn	LEARN1 n
+.learn	n*3
+.pdrop	n*11
+.sight	C n*10
+.sight	C n*14
+.sight	C n*18
+.sight	C n*22
+.sight	SIGHT1 MAP n*4
+.snz	AQSNZ n
+.snz	map MAP
+.snz	model NET
+.snz	n*3
+.snz	zones n
+.tac	D n*8
+.tac	G n*6
+.tac	K n*7
+.tac	O n*5
+.tac	P n*5
+.tac	Q first_kill n*8
+.tac	Q kills_per_round n*8
+.tac	Q round_len n*8
+.tac	R n*7
+.tac	S n*5
+.tac	TAC1 MAP n*3
+.uplinks	n*7
+adv.tsv	ID n*2
+aimh-k3.tsv	ID n*53
+aimh-k3.tsv	_bot n*53
+aimlift.tsv	* n
+aimlift.tsv	ID n
+band.tsv	p ID band n*2
+cddial.txt	ID n*3
+cv-k30r.tsv	ID n*58
+cv-k30r.tsv	_bot n*58
+cx-k25.tsv	ID ahead n*9
+cx-k25.tsv	ID fast n
+cx-k25.tsv	ID glance n*10
+cx-k25.tsv	ID reload n*20
+cx-k25.tsv	ID trail n*2
+empty.tsv	* e n*5
+empty.tsv	* h n*5
+empty.tsv	* l n*3
+empty.tsv	ID e n*5
+empty.tsv	ID l n*3
+fd-93.tsv	ID n*3
+fd_r1.tsv	ID n*3
+fight-levels.tsv	ID n*2
+fs-93.tsv	ID n*2
+fs_own.tsv	ID n*2
+fstep-2.tsv	fstep n*2
+fstep-2.tsv	p ID n*4
+fstep-2.tsv	pool n*4
+habu-k1.5.tsv	p ID duck n*2
+habu-k1.5.tsv	p ID legs n*5
+habu-k1.5.tsv	p ID snl n*5
+habu-k1.5.tsv	p ID ulegs n*2
+habu-k1.5.tsv	p ID zoom n
+ktail-k2m12.tsv	ID n*2
+leth-v52.tsv	* aimz n*18
+leth-v52.tsv	ID aimz n*18
+leth-v52.tsv	ID gun n*3
+leth-v52.tsv	ID item n*6
+lk-k30.tsv	look n*2
+lk-k30.tsv	p ID n*35
+lk-k30.tsv	pool n*35
+lp-n1.txt	LP1 n*9
+lp-n1.txt	b1 n
+lp-n1.txt	b2 n
+lp-n1.txt	b3 n
+lp-n1.txt	bp n
+lp-n1.txt	bp1 n
+lp-n1.txt	by n
+lp-n1.txt	emb n
+lp-n1.txt	n*11
+lp-n1.txt	n*16
+lp-n1.txt	n*7
+lp-n1.txt	n*8
+lp-n1.txt	p ID n
+lp-n1.txt	ptab n
+lp-n1.txt	qp n
+lp-n1.txt	qy n
+lp-n1.txt	w1 n
+lp-n1.txt	w2 n
+lp-n1.txt	w3 n
+lp-n1.txt	wp n
+lp-n1.txt	wp1 n
+lp-n1.txt	wy n
+lp-n1.txt	ytab n
+ltail-k2m19.tsv	ID n*2
+mover-1.tsv	lat n*12
+mover-1.tsv	mover n*5
+mover-1.tsv	p ID n*60
+mover-1.tsv	w0 n*124
+mover-1.tsv	w1 n*134
+mover-1.tsv	w2 n*136
+pers-k20.tsv	ID bddelay n*41
+pers-k20.tsv	ID bdline n*2
+pers-k20.tsv	ID blindm n
+pers-k20.tsv	ID burst0 n*9
+pers-k20.tsv	ID burst1 n*9
+pers-k20.tsv	ID burst2 n*9
+pers-k20.tsv	ID burstb n*9
+pers-k20.tsv	ID dwell n*29
+pers-k20.tsv	ID gap n*20
+pers-k20.tsv	ID leave n*40
+pers-k20.tsv	ID leavel n*31
+pers-k20.tsv	ID push n*6
+pers-k20.tsv	ID repeek n*16
+pers-k20.tsv	ID rlleft0 n*31
+pers-k20.tsv	ID rlleft1 n*31
+pers-k20.tsv	ID rlleft2 n*31
+pers-k20.tsv	ID rlline n*2
+pers-k20.tsv	ID rlm n*2
+pers-k20.tsv	ID sight0 n*20
+pers-k20.tsv	ID sight1 n*20
+pers-k20.tsv	ID sight2 n*20
+pers-k20.tsv	ID sightd n*3
+pers-k20.tsv	ID trail n*20
+persona.tsv	ID n*4
+place-g8.tsv	ID MAP n:n+
+react-persona.tsv	ID n*2
+roster.txt	ID*2 n*17
+vhead-2.tsv	lat n*15
+vhead-2.tsv	mq0 n*135
+vhead-2.tsv	p ID n*279
+vhead-2.tsv	vhead n*7
+vhead-2.tsv	wp n*75
+vhead-2.tsv	wy n*106
+weap-a30.tsv	* pis n*10
+weap-a30.tsv	* pis n*2
+weap-a30.tsv	* snr n*6
+weap-a30.tsv	ID pis n
+zones.txt	ID MAP n:n+

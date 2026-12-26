@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+/data/
+/out/
+/engine/build/
+/engine/subprojects/jansson-*/
+/engine/subprojects/packagecache/
+/config/local.toml
+/config/data.lock.json
+# never in git: keys, name lists, anything that links an id to a person
+*.key
+names*.txt
+idmap*.parquet
+players.tsv

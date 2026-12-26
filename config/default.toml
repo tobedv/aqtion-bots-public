@@ -1,0 +1,23 @@
+# Every path the tools use. Override single values in config/local.toml (not in git)
+# or with AQBOTS_<SECTION>_<KEY>, e.g. AQBOTS_RUN_JOBS. Relative paths start at the repo.
+
+[data]
+# recordings, and what stays private (data/private)
+dir = "data"
+# for aqbots fetch-data, if you were given a link to a data source: put it into local.toml; user and token only if it needs them
+base_url = ""
+user = ""
+token = ""
+
+[out]
+dir = "out"
+
+[engine]
+# the game's source with the bots, in this repo
+dir = "engine"
+# the game's own files: aqbots game
+gamedir = "data/game"
+
+[run]
+# matches at the same time; one needs about a tenth of a core and 100 MB
+jobs = 4
