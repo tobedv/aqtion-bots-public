@@ -110,6 +110,10 @@ def test_a_bots_folder_and_what_it_refuses(tmp_path):
 @pytest.mark.parametrize("rel, good, bad", [
     ("tables/5.6/gapj/rooftops.gapj", "plan " + "1 " * 12 + "\nend\n", "plan PlantedTwo " + "1 " * 11 + "\nend\n"),
     ("tables/5.6/empty.tsv", "p0003 e 0 1 0.1 0.2 0.7\n", "k3 e 0 1 0.1 0.2 0.7\n"),
+    ("tables/5.6/gapj/rooftops.gapj", "twice 28\nrim 28\nend\n", "rim PlantedTwo\nend\n"),
+    ("tables/5.6/height/rooftops.hgt", "high 640\n" + "".join(f"{w} 1 -2 3 4 0.5\n" for w in ("keep", "lift", "go", "move")), "high 640\nkeep 1 2 3 4 PlantedTwo\n"),
+    ("tables/5.6/height/rooftops.hgt", "high 640\n", "PlantedTwo 1 2 3 4 5\n"),
+    ("tables/5.6/height/rooftops.hgt", "high 640\n", "go 1 2 3 4 5 6\n"),
     ("tables/5.6/gapj/mesto.gapj", "timed\nend\n", "timed PlantedTwo\nend\n"),
     ("tables/5.6/gapj/urban.gapj", "sill 21\nroll 22\nroll 21 3\nend\n", "sill PlantedTwo\nroll 22\nend\n"),
     ("tables/5.6/gapj/wizs.gapj", "view\nout 1\ncut 1 2 3 40\nend\n", "view PlantedTwo\nend\n"),

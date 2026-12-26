@@ -694,7 +694,310 @@ void BOTLIB_HuntNavPrint(void)
 		gi.dprintf("BOTLIB_HUNTNAV PAIR: map %s %d failing requests past the %d-pair table\n", hn.map, hn.lost, HN_PAIRS);
 }
 
+// bot_height (bits, 0 = off): on maps with a file <bot_height_dir>/<map>.hgt bots leave high ground, and go up to it, about as often as people do.
+//  1 = up there: a route that leads below the line is refused in part, for a goal that is up there too
+//  2 = below: a route that stays below is exchanged in part for one that ends up there
+//  4 = log lines
+//  8 = a bot that fell off its way (both ends of its link well above it) looks for a new one at once
+// File: "high <z>" is the line; "keep|lift <x0> <y0> <x1> <y1> <part>": the part exchanged for bots standing in that box, first match counts.
+//   "go <x0> <y0> <x1> <y1> <u>": places up there in that box count as u units nearer when a new goal is drawn.
+#define HGT_MAX 32
+#define HGT_STAY 1.5f	// s on one side of the line before it counts
+#define HGT_NO 8.f		// s a refusal and its new goal hold
+#define HGT_YES 8.f		// s a way that was let through is left alone
+#define HGT_FAR 400.f
+//   "move <x0> <y0> <x1> <y1> <rate>": bots up there in that box with nobody in view go to a place outside it, so often a minute.
+static cvar_t *bot_height, *bot_height_dir, *bot_height_b;	// _b: team 2's bits, for tests (-1 = as bot_height)
+static struct { char map[64]; qboolean ok; float z; int n; struct { float x0, y0, x1, y1, part; char kind; } a[HGT_MAX]; } hgt;
+static struct { qboolean high, swap, move; int fell; int since, until, goal, leg, leg_frame; const char *why; vec3_t at; int seen; } hgb[MAX_CLIENTS + 1];
+static struct { unsigned long ask[2], swap[2], again, leg, way, other, fail, moves, stuck, fell; } hgc;
+static int hgt_next;
+
+static int height_bits(const edict_t *self)
+{
+	if (!bot_height)
+	{
+		bot_height = gi.cvar("bot_height", "0", 0);
+		bot_height_b = gi.cvar("bot_height_b", "-1", 0);
+		bot_height_dir = gi.cvar("bot_height_dir", "bots/height", 0);
+	}
+	return self && self->client->resp.team == TEAM2 && bot_height_b->value >= 0 ? (int)bot_height_b->value : (int)bot_height->value;
+}
+
+static void height_load(void)
+{
+	if (!strcmp(hgt.map, level.mapname))
+		return;
+	memset(&hgt, 0, sizeof(hgt));
+	memset(hgb, 0, sizeof(hgb));
+	hgt_next = 0;
+	Q_strncpyz(hgt.map, level.mapname, sizeof(hgt.map));
+	char path[MAX_QPATH * 4], line[256], word[16];
+	Q_snprintf(path, sizeof(path), "%s/%s.hgt", bot_height_dir->string, level.mapname);
+	FILE *f = fopen(path, "r");
+	if (!f)
+		return;
+	while (fgets(line, sizeof(line), f))
+	{
+		float v[5];
+		if (sscanf(line, "high %f", &v[0]) == 1)
+		{
+			hgt.z = v[0];
+			hgt.ok = true;
+		}
+		else if (hgt.n < HGT_MAX && sscanf(line, "%15s %f %f %f %f %f", word, &v[0], &v[1], &v[2], &v[3], &v[4]) == 6 && (!strcmp(word, "keep") || !strcmp(word, "lift") || !strcmp(word, "go") || !strcmp(word, "move")))
+		{
+			hgt.a[hgt.n].x0 = v[0];
+			hgt.a[hgt.n].y0 = v[1];
+			hgt.a[hgt.n].x1 = v[2];
+			hgt.a[hgt.n].y1 = v[3];
+			hgt.a[hgt.n].part = word[0] == 'g' || word[0] == 'm' ? v[4] : Q_clipf(v[4], 0.f, 1.f);
+			hgt.a[hgt.n++].kind = word[0];
+		}
+	}
+	fclose(f);
+	gi.dprintf("BOTHEIGHT: map %s line %.0f areas %d\n", level.mapname, hgt.z, hgt.n);
+}
+
+static int height_box(const vec3_t o, char kind)
+{
+	for (int i = 0; i < hgt.n; i++)
+		if (hgt.a[i].kind == kind && o[0] >= hgt.a[i].x0 && o[1] >= hgt.a[i].y0 && o[0] < hgt.a[i].x1 && o[1] < hgt.a[i].y1)
+			return i;
+	return -1;
+}
+
+static float height_part(const vec3_t o, char kind)
+{
+	const int i = height_box(o, kind);
+	return i >= 0 ? hgt.a[i].part : 0.f;
+}
+
+// Does the rest of the route come below the line: two nodes in a row, or its end
+static qboolean height_route_low(const bot_t *b)
+{
+	int low = b->next_node >= 0 && b->next_node < numnodes && nodes[b->next_node].origin[2] < hgt.z, last = b->next_node;
+	for (int i = max(0, b->node_list_current); i < b->node_list_count && i < MAX_NODELIST; i++)
+	{
+		const int n = b->node_list[i];
+		if (n == INVALID || n >= numnodes)
+			break;
+		if (n == last)
+			continue;
+		last = n;
+		low = nodes[n].origin[2] < hgt.z ? low + 1 : 0;
+		if (low > 1)
+			return true;
+	}
+	return b->goal_node >= 0 && b->goal_node < numnodes && nodes[b->goal_node].origin[2] < hgt.z;
+}
+
+static qboolean height_go(edict_t *self, int node, qboolean stay_up)
+{
+	self->bot.goal_node = INVALID;
+	if (stay_up)
+		BOTLIB_NAV_SetFloor(hgt.z);
+	const qboolean ok = intent_route_model(self, node);
+	BOTLIB_NAV_SetFloor(-99999.f);
+	return ok && self->bot.goal_node == node;
+}
+
+// A place above the line that isn't here, and rather towards where the bot was going. stay_up: only what it gets to without coming down
+static int height_pick(const edict_t *self, int toward, qboolean stay_up, int not_in)
+{
+	static byte seen[MAX_PNODES];
+	static int q[MAX_PNODES];
+	int count = 0, best = INVALID;
+	float bs = 1e30f;
+	if (stay_up)
+	{
+		const int from = self->bot.current_node;
+		if (from == INVALID || from >= numnodes || numnodes > MAX_PNODES)
+			return INVALID;
+		memset(seen, 0, sizeof(seen));
+		seen[q[count++] = from] = 1;
+		for (int i = 0; i < count; i++)
+			for (int l = 0; l < nodes[q[i]].num_links; l++)
+			{
+				const int t = nodes[q[i]].links[l].targetNode;
+				if (t != INVALID && t < numnodes && !seen[t] && nodes[t].inuse && nodes[t].origin[2] >= hgt.z && nodes[q[i]].links[l].targetNodeType != NODE_POI_LOOKAT)
+					seen[q[count++] = t] = 1;
+			}
+	}
+	for (int i = 0; i < 64; i++)
+	{
+		const int n = stay_up ? q[rand() % count] : rand() % numnodes;
+		if (!nodes[n].inuse || nodes[n].type != NODE_MOVE || !nodes[n].num_links || nodes[n].origin[2] < hgt.z || (not_in >= 0 && height_box(nodes[n].origin, 'm') == not_in))
+			continue;
+		const float d = VectorDistance(self->s.origin, nodes[n].origin);
+		if (stay_up && d < HGT_FAR)
+			continue;
+		const float s = (stay_up ? 0.25f : 1.f) * d + (toward != INVALID ? VectorDistance(nodes[toward].origin, nodes[n].origin) : 0.f) + 800.f * random() - height_part(nodes[n].origin, 'g');
+		if (s < bs)
+		{
+			bs = s;
+			best = n;
+		}
+	}
+	return best;
+}
+
+static int height_enemies(const edict_t *self)
+{
+	int n = 0;
+	for (int i = 0; i < num_players; i++)
+		n += players[i]->solid != SOLID_NOT && players[i]->health > 0 && players[i]->client->resp.team != self->client->resp.team;
+	return n;
+}
+
+static void height_fell(edict_t *self, int k)
+{
+	bot_t *b = &self->bot;
+	const int c = b->current_node, n = b->next_node, g = b->goal_node;
+	const qboolean off = self->groundentity && !b->touching_ladder && b->state == BOT_MOVE_STATE_MOVE && c >= 0 && c < numnodes && n >= 0 && n < numnodes && g >= 0 && g < numnodes &&
+		nodes[c].type != NODE_LADDER && nodes[n].type != NODE_LADDER && fminf(nodes[c].origin[2], nodes[n].origin[2]) - self->s.origin[2] > 40.f;
+	hgb[k].fell = off ? hgb[k].fell + 1 : 0;
+	if (hgb[k].fell < 3)
+		return;
+	hgb[k].fell = -10;
+	b->goal_node = INVALID;
+	if (!BOTLIB_CanGotoNode(self, nodes[g].nodenum, false))
+		b->goal_node = g;
+	else
+		hgc.fell++;
+}
+
+static void height_check(edict_t *self)
+{
+	const int bits = height_bits(self);
+	if (!(bits & 11) || numnodes <= 0)
+		return;
+	height_load();
+	if (!hgt.ok)
+		return;
+	bot_t *b = &self->bot;
+	const int k = (int)(self - g_edicts);
+	if (k < 1 || k > MAX_CLIENTS)
+		return;
+	if ((bits & 8) && self->health > 0)
+		height_fell(self, k);
+	const qboolean high = self->s.origin[2] >= hgt.z;
+	if (high != hgb[k].high || !team_round_going || lights_camera_action > 0 || self->health <= 0)
+	{
+		if (self->groundentity || !team_round_going || lights_camera_action > 0)
+		{
+			if ((bits & 4) && hgb[k].high && !high && team_round_going && lights_camera_action <= 0 && self->health > 0 && level.framenum - hgb[k].since > HGT_STAY * HZ)
+				gi.dprintf("BOTHEIGHT down: bot %d why %s from %.0f %.0f %.0f to %.0f %.0f %.0f seen %d\n", k, hgb[k].why ? hgb[k].why : "-", hgb[k].at[0], hgb[k].at[1], hgb[k].at[2], self->s.origin[0], self->s.origin[1], self->s.origin[2], b->see_enemies);
+			hgb[k].high = high;
+			hgb[k].since = level.framenum;
+			hgb[k].until = 0;
+			hgb[k].move = false;
+		}
+		return;
+	}
+	if (self->groundentity)
+		VectorCopy(self->s.origin, hgb[k].at);
+	hgb[k].why = b->see_enemies ? "enemy" : !self->groundentity ? hgb[k].why : b->touching_ladder ? "ladder" : b->state != BOT_MOVE_STATE_MOVE ? "no move state" : b->next_node == INVALID || b->goal_node == INVALID ? "no route" : "route high";
+	if (!(bits & (high ? 1 : 2)) || level.framenum - hgb[k].since < HGT_STAY * HZ || b->see_enemies || !self->groundentity || b->touching_ladder || b->state != BOT_MOVE_STATE_MOVE ||
+		b->next_node == INVALID || b->next_node >= numnodes || b->goal_node == INVALID || b->goal_node >= numnodes)
+		return;
+	const int was = b->goal_node;
+	const int box = high ? height_box(self->s.origin, 'm') : -1;
+	if (hgb[k].move && (level.framenum >= hgb[k].until || VectorDistance(self->s.origin, nodes[hgb[k].goal].origin) < 128.f))
+		hgb[k].move = false;
+	if (!hgb[k].move && box >= 0 && height_box(nodes[was].origin, 'm') == box && random() < hgt.a[box].part / 600.f)
+	{
+		hgb[k].goal = height_pick(self, INVALID, true, box);
+		if (hgb[k].goal != INVALID)
+		{
+			hgb[k].move = hgb[k].swap = true;
+			hgb[k].until = level.framenum + HGT_NO * HZ;
+			hgc.moves++;
+		}
+	}
+	if (hgb[k].move)
+	{
+		if (was == hgb[k].goal || height_go(self, hgb[k].goal, true))
+			return;
+		hgb[k].move = false;
+		hgb[k].until = 0;
+		hgc.stuck++;
+		height_go(self, was, false);
+	}
+	if (high ? !height_route_low(b) : nodes[was].origin[2] >= hgt.z)
+		return;
+	hgb[k].why = "last enemy";
+	if (height_enemies(self) < 2)
+		return;		// the last one is hunted wherever he is
+	if (level.framenum >= hgb[k].until)
+	{
+		hgb[k].swap = random() < height_part(self->s.origin, high ? 'k' : 'l');
+		hgb[k].until = level.framenum + (hgb[k].swap ? HGT_NO : HGT_YES) * HZ;
+		hgb[k].goal = INVALID;
+		hgc.ask[high]++;
+		hgc.swap[high] += hgb[k].swap;
+	}
+	hgb[k].why = "let through";
+	if (!hgb[k].swap)
+		return;
+	hgb[k].why = "refused, new route";
+	qboolean ok = false;
+	if (hgb[k].goal != INVALID && VectorDistance(self->s.origin, nodes[hgb[k].goal].origin) > 128.f && height_go(self, hgb[k].goal, high))
+	{
+		hgc.again++;
+		return;
+	}
+	int to = INVALID;
+	if (high && hgb[k].leg_frame == level.framenum && hgb[k].leg != was && nodes[hgb[k].leg].origin[2] >= hgt.z && VectorDistance(self->s.origin, nodes[hgb[k].leg].origin) > 96.f)
+	{
+		ok = height_go(self, to = hgb[k].leg, true);
+		hgc.leg += ok;
+	}
+	if (!ok && high && nodes[was].origin[2] >= hgt.z)
+	{
+		ok = height_go(self, to = was, true);
+		hgc.way += ok;
+	}
+	for (int i = 0; i < 3 && !ok; i++)
+	{
+		to = height_pick(self, high ? was : INVALID, high, -1);
+		ok = to != INVALID && height_go(self, to, high);
+		hgc.other += ok;
+	}
+	if (ok)
+		hgb[k].goal = to;
+	else
+	{
+		hgc.fail++;
+		hgb[k].why = "refused, none";
+		hgb[k].swap = false;	// nothing up there it can get to
+		height_go(self, was, false);
+	}
+	if (bits & 4)
+		gi.dprintf("BOTHEIGHT: bot %d at %.0f %.0f %.0f node %d goal %d (z %.0f) -> %d (z %.0f) last try %d\n", k, self->s.origin[0], self->s.origin[1], self->s.origin[2], b->current_node, was, nodes[was].origin[2],
+			ok ? to : -1, ok ? nodes[to].origin[2] : 0.f, to);
+}
+
+static void height_print(void)
+{
+	if (!hgt.ok || strcmp(hgt.map, level.mapname) || !bot_debug->value || level.framenum < hgt_next)
+		return;
+	hgt_next = level.framenum + 60 * HZ;
+	gi.dprintf("BOTHEIGHT sum: down asked %lu refused %lu, up asked %lu lifted %lu | held again %lu | instead: first leg %lu, high way %lu, another place %lu, none %lu | moved on %lu, no way %lu | fell off %lu\n", hgc.ask[1], hgc.swap[1],
+		hgc.ask[0], hgc.swap[0], hgc.again, hgc.leg, hgc.way, hgc.other, hgc.fail, hgc.moves, hgc.stuck, hgc.fell);
+}
+
+static void intent_think(edict_t *self);
+
 void BOTLIB_IntentThink(edict_t *self)
+{
+	intent_think(self);
+	if (!BOTLIB_DrillBot(self))
+		height_check(self);
+	height_print();
+}
+
+static void intent_think(edict_t *self)
 {
 	bot_t *b = &self->bot;
 	const int tick = HZ / 10 > 0 ? HZ / 10 : 1;
@@ -736,6 +1039,8 @@ void BOTLIB_IntentThink(edict_t *self)
 				BOTLIB_StillRouteCost(self, true);
 				BOTLIB_MvhRouteHold(self, false);
 				intent_route_model(self, n);
+				hgb[(self - g_edicts) & (MAX_CLIENTS - 1)].leg = n;
+				hgb[(self - g_edicts) & (MAX_CLIENTS - 1)].leg_frame = level.framenum;
 				BOTLIB_ModelReachRouted(self, n, model_why);
 				BOTLIB_MvhRouteHold(self, true);	// bot_mvh 32: no turnaround inside the hold after the last one
 				if (hn_on)

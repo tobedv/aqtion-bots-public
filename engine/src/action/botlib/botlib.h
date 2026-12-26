@@ -821,6 +821,7 @@ void BOTLIB_RandomizeAreaColors(void); // Randomize area colors
 void BOTLIB_AutoArea(edict_t* self);
 qboolean BOTLIB_DijkstraAreaPath(edict_t* ent, int from, int to, qboolean path_randomization, int area, qboolean build_new_path);
 qboolean BOTLIB_DijkstraPath(edict_t* ent, int from, int to, qboolean path_randomization);
+void BOTLIB_NAV_SetFloor(float z);	// bot_height: path searches stay on nodes at least this high; -99999 = off
 // Find all possible paths -- e
 
 // Forward declaration

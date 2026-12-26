@@ -26,6 +26,8 @@
 //
 // A line "twice <jump>": a double jump: up onto something low on the way, and off it again at once while still rising. The second is the last.
 //
+// A line "rim <jump>": it lands on something narrow, so a margin of 8 u is taken at once, not only after 2 s.
+//
 // A line "sill <jump>": a window or a low sill in the straight way start -> landing, too narrow to meet by chance: the bot lines up with the
 //   middle of the opening, stops only as long as that takes, jumps and steps down behind it. Links between the two sides that the nav has
 //   already are then taken the same way.
@@ -134,7 +136,7 @@ static gj_bot_t gj_bot[MAX_EDICTS];
 static float gj_own[GJ_MAX][GJ_MAXP + 1];	// 0 = not known, else the share + 1
 static gj_plan_t gj_won[GJ_MAX][2][GJ_WON];	// [from standing, from the move]
 static qboolean gj_timed;	// the file has a line "timed"
-static struct { qboolean ok, stand, ladder, twice; float t, miss, back, dead; } gj_price[GJ_MAX];
+static struct { qboolean ok, stand, ladder, twice, rim; float t, miss, back, dead; } gj_price[GJ_MAX];
 static struct { int at, health, enemy, landing, mate, place; } gj_no[GJ_MAX];	// links reached, and not taken because of
 static gj_sill_t gj_sill[GJ_MAX];
 static struct { int from, to, k; } gj_alias[GJ_ALIAS];	// the nav's own links through a sill's opening
@@ -832,6 +834,12 @@ void BOTLIB_GapLinks(void)
 		{
 			if (k >= 0 && k < GJ_MAX)
 				gj_price[k].ladder = true;
+			continue;
+		}
+		if (sscanf(line, "rim %d", &k) == 1)
+		{
+			if (k >= 0 && k < GJ_MAX)
+				gj_price[k].rim = true;
 			continue;
 		}
 		if (sscanf(line, "sill %d", &k) == 1)
@@ -2082,8 +2090,9 @@ qboolean BOTLIB_GapThink(edict_t *self)
 		{
 			gj_pol_t s0 = { 0, 1, false, false, false, self->client->ps.viewangles[YAW] };
 			gj_plan_t p;
+			const float fine = gj_price[b->k].rim ? 8.f : 12.f;
 			memset(&p, 0, sizeof(p));
-			for (int i = 0; i < GJ_BUDGET && b->best_m < (b->moving || b->cand > 32 ? 12.f : 32.f); i++)
+			for (int i = 0; i < GJ_BUDGET && b->best_m < (b->moving || b->cand > 32 ? fine : 32.f); i++)
 			{
 				if (!b->moving && !b->walked && b->cand >= 96 && b->best_m < 4.f && VectorDistanceXY(self->s.origin, (float *)j->start) > 6.f)
 				{
@@ -2111,7 +2120,7 @@ qboolean BOTLIB_GapThink(edict_t *self)
 				}
 			}
 			const int waited = level.framenum - b->find_t0;
-			if (b->phase == GJ_SEARCH && level.framenum >= b->wait_until && (b->best_m >= 32.f || (b->moving && b->best_m >= 4.f) || (b->best_m >= 12.f && b->cand > 32) || (b->best_m >= 12.f && waited > HZ) || (b->best_m >= 4.f && waited > 2 * HZ)) &&
+			if (b->phase == GJ_SEARCH && level.framenum >= b->wait_until && (b->best_m >= 32.f || (b->moving && b->best_m >= 4.f) || (b->best_m >= fine && b->cand > 32) || (b->best_m >= 12.f && waited > HZ) || (b->best_m >= 4.f && waited > 2 * HZ)) &&
 				!gj_late(self, b, b->best_n * 0.025f) && level.framenum - gj_last_start[b->k] > 3)
 			{
 				b->plan = b->best;

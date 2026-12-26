@@ -40,7 +40,7 @@ WORDS = set((Path(__file__).parent / "privacy" / "words.txt").read_text().split(
 FIELD = re.compile(r"-?(?:\d+\.?\d*|\.\d+)(e[-+]?\d+)?|nan|-?inf|p\d{4,5}|(v4p|v3style|own)-[0-9a-f]{8}")
 SETTING = re.compile(r"(bot_[a-z0-9_]+|tgren) (-?(?:\d+\.?\d*|\.\d+)|@(tables|maps)/[A-Za-z0-9_./-]+)")
 TABLE_NAMES = {w for w in WORDS if w.endswith((".tsv", ".txt"))} | {"persona.tsv"}
-MAP_FILES = {"human": {".hum", ".tac", ".sight", ".learn", ".uplinks"}, "nav": {".nav"}, "model": {".bm", ".cdx", ".cdxa", ".lanes", ".snz", ".jumps"}, "climbs": {".climbs"}, "pdrop": {".pdrop"}, "gapj": {".gapj"}, "route-data-pooled": {".lanep"}}
+MAP_FILES = {"human": {".hum", ".tac", ".sight", ".learn", ".uplinks"}, "nav": {".nav"}, "model": {".bm", ".cdx", ".cdxa", ".lanes", ".snz", ".jumps"}, "climbs": {".climbs"}, "pdrop": {".pdrop"}, "gapj": {".gapj"}, "height": {".hgt"}, "route-data-pooled": {".lanep"}}
 # every row of a table has one of these forms, and every comment is one of these, word for word (file or ending, tab, form): ID a player, MAP a map, NET a network's build, n a number, *5 five of them, + one or more
 SHAPES: dict[str, set[str]] = {}
 for _row in (Path(__file__).parent / "privacy" / "shapes.txt").read_text().splitlines():

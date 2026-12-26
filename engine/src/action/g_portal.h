@@ -115,18 +115,4 @@ static inline const char *Portal_ReportWords(const char *s)
 		s++;
 	return s;
 }
-
-// A chat line on the server's console that starts like one of the lines a launcher reads. The console strips colours.
-static inline bool Portal_LooksLikeOurs(const char *s)
-{
-	static const char *const ours[] = { "PORTAL", "AQTOKEN", "MATCHEXIT" };
-	for (int i = 0; i < 3; i++) {
-		int n = 0;
-		while (ours[i][n] && (s[n] & 0x7f) == ours[i][n])
-			n++;
-		if (!ours[i][n])
-			return true;
-	}
-	return false;
-}
 #endif

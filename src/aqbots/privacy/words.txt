@@ -60,10 +60,13 @@ fstep
 fstep-2.tsv
 gap
 glance
+go
 gun
 h
 habu-k1.5.tsv
+high
 item
+keep
 kills_per_round
 ktail-k2m12.tsv
 l
@@ -74,12 +77,14 @@ leave
 leavel
 legs
 leth-v52.tsv
+lift
 lk-k30.tsv
 look
 lp-n1.txt
 ltail-k2m19.tsv
 map
 model
+move
 mover
 mover-1.tsv
 mq0
@@ -99,6 +104,7 @@ qy
 react-persona.tsv
 reload
 repeek
+rim
 rlleft0
 rlleft1
 rlleft2

@@ -2243,6 +2243,13 @@ void BOTLIB_NAV_SinkExitTick(edict_t *self)
 static float dijk_heap_key[DIJK_HEAP_MAX];
 static int   dijk_heap_node[DIJK_HEAP_MAX];
 static int   dijk_heap_size;
+static float nav_floor = -99999.f;
+
+void BOTLIB_NAV_SetFloor(float z)
+{
+	nav_floor = z;
+}
+
 static float nav_hard_cost;	// BOTLIB_NAV_SetHardCost: added to each hard link while set
 static float nav_hard_drop;	// BOTLIB_NAV_SetHardDrop: > 0, a link losing more height than this is hard whatever its type
 static float nav_ladder_extra;	// BOTLIB_NAV_SetLadderCost (bot_still 1): added to each ladder link while set
@@ -2796,6 +2803,8 @@ qboolean BOTLIB_DijkstraPath(edict_t* ent, int from, int to, qboolean path_rando
 			if (t == INVALID || t >= numnodes || nodeused[t])
 				continue;
 			if (nodes[n].links[i].targetNodeType == NODE_POI_LOOKAT) // not a real link
+				continue;
+			if (nodes[t].origin[2] < nav_floor)
 				continue;
 
 			float cost = nodes[n].links[i].cost;

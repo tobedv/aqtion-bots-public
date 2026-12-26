@@ -1480,7 +1480,8 @@ void Cmd_Say_f (edict_t * ent, qboolean team, qboolean arg0, qboolean partner_ms
 		return;
 	
 	if (dedicated->value) {
-		gi.cprintf (NULL, PRINT_CHAT, "%s%s", Portal_LooksLikeOurs(text) ? " " : "", text);
+		// the launcher knows its lines by how they end: no chat line, "%me" ones above all, may end like one
+		gi.cprintf (NULL, PRINT_CHAT, "%.*s%s\n", (int)strcspn(text, "\n"), text, sv_portalstate->value ? " *" : "");
 		if ((!team) && (!partner_msg)) {
 			IRC_printf (IRC_T_TALK, "%s", text);
 		}

@@ -9,6 +9,7 @@
 .gapj	out n
 .gapj	own n ID n
 .gapj	plan n*12
+.gapj	rim n
 .gapj	roll n
 .gapj	roll n*2
 .gapj	sill n
@@ -17,6 +18,11 @@
 .gapj	top n*3
 .gapj	twice n
 .gapj	view
+.hgt	go n*5
+.hgt	high n
+.hgt	keep n*5
+.hgt	lift n*5
+.hgt	move n*5
 .hum	E n*7
 .hum	HUM3 MAP n*5
 .hum	n*12
