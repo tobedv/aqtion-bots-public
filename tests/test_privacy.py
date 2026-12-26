@@ -111,6 +111,8 @@ def test_a_bots_folder_and_what_it_refuses(tmp_path):
     ("tables/5.6/gapj/rooftops.gapj", "plan " + "1 " * 12 + "\nend\n", "plan PlantedTwo " + "1 " * 11 + "\nend\n"),
     ("tables/5.6/empty.tsv", "p0003 e 0 1 0.1 0.2 0.7\n", "k3 e 0 1 0.1 0.2 0.7\n"),
     ("tables/5.6/gapj/mesto.gapj", "timed\nend\n", "timed PlantedTwo\nend\n"),
+    ("tables/5.6/gapj/urban.gapj", "sill 21\nroll 22\nend\n", "sill PlantedTwo\nroll 22\nend\n"),
+    ("tables/5.6/gapj/urban.gapj", "own 0 p0001 0.13\n", "own 0 PlantedTwo 0.13\n"),
     ("maps/model/wfall.jumps", "up 1 2 3 4 5 6\n", "# seen in a match of PlantedTwo\nup 1 2 3 4 5 6\n"),
     ("maps/model/mesto.snz", "model own-0123abcd\n", "model somebody-0123abcd\n"),
     ("maps/human/bwcity2.tac", "TAC1 bwcity2 1 2 3\n", "TAC1 nomap 1 2 3\n")])

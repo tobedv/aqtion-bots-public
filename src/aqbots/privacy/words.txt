@@ -83,6 +83,7 @@ mover
 mover-1.tsv
 mq0
 n
+own
 p
 pers-k20.tsv
 pis
@@ -101,11 +102,13 @@ rlleft1
 rlleft2
 rlline
 rlm
+roll
 round_len
 sight0
 sight1
 sight2
 sightd
+sill
 snl
 snr
 spot

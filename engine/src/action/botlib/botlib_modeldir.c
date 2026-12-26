@@ -2271,6 +2271,8 @@ static qboolean path_hard(const edict_t *self, int what)
 					continue;
 				if (cd_free > 0.f && BOTLIB_NAV_CountdownDrop(cd_free, prev, n, lt, run / CD_SPEED))
 					continue;
+				if (BOTLIB_GapSill(prev, n))
+					continue;
 				path_hard_type = lt;
 				if (what == PATH_HARD_NO_LADDER ? !ladder_node && lt != NODE_LADDER && lt != NODE_LADDER_UP && lt != NODE_LADDER_DOWN &&
 					BOTLIB_NAV_LinkHard(prev, n, lt) : lt == NODE_LADDER || (what == PATH_HARD && BOTLIB_NAV_LinkHard(prev, n, lt)))

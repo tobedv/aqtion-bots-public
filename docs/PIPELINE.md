@@ -34,7 +34,7 @@ uv run aqbots read
 
 That is three matches from the community's archive, 1.5 MB each, and then `out/own/` with frames, events, sight, games and players.
 
-The server looks through the real map to say who could see whom. Fifteen of the 86 maps
+The server looks through the real map to say who could see whom. Fifteen of the 87 maps
 come with the public release, `terminal`, `tropical`, `wfall` and `wizs` among them. The archive is run by volunteers, so take a few matches, not all. It has pickup matches from 2021 and 2022, too old for `weap` and `pers`; other
 recordings (`.mvd2`, `.mvd2.gz`) go into the same folder, `data/private/demos`, named like the
 archive's, `2024-05-31_201500_wizs.mvd2`: `weap` and most of `pers` leave out matches without a date.

@@ -105,4 +105,4 @@ def test_a_map_of_another_version_is_named(tmp_path):
         (tmp_path / "action" / "maps").mkdir(parents=True, exist_ok=True)
         (tmp_path / "action" / "maps" / f"{m}.bsp").write_text("x")
     assert game.have(tmp_path) == game.other_version(tmp_path) == ["tiny", "wfall"]
-    assert len((Path(game.__file__).parent / "map_files.txt").read_text().splitlines()) == len(game.MAPS) == 86
+    assert len((Path(game.__file__).parent / "map_files.txt").read_text().splitlines()) == len(game.MAPS) == 87

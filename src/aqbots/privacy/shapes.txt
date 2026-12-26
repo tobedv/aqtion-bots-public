@@ -5,7 +5,10 @@
 .gapj	end
 .gapj	ladder n
 .gapj	n*17
+.gapj	own n ID n
 .gapj	plan n*12
+.gapj	roll n
+.gapj	sill n
 .gapj	stand n
 .gapj	timed
 .hum	E n*7

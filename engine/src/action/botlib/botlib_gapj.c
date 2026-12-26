@@ -22,6 +22,14 @@
 // A line "timed": in this file a jump that costs health is free only when the bot lands before the go; later it has its live price, and a
 //   bot on its way to one looks once for another route
 //
+// A line "sill <jump>": a window or a low sill in the straight way start -> landing, too narrow to meet by chance: the bot lines up with the
+//   middle of the opening, stops only as long as that takes, jumps and steps down behind it. Links between the two sides that the nav has
+//   already are then taken the same way.
+//
+// A line "roll <jump> [group]": only a part of the bots has this link in a round, the others plan as if it weren't there. share_cd is that part
+//   until GJ_OPEN_S after the go, share_live from then on: the bots that MAY, not those whose way leads there. One number per bot, round and
+//   group: jumps with the same group (1 to 999) and the same shares share the answer. Without a group a jump is its own.
+//
 // The bot stands in the start area while whole runs are simulated with gi.Pmove from its own state; the policy (gj_cmd) has six
 // numbers. A run starts only on a simulation that lands with a margin. The same policy then drives the bot, four 25 ms commands a
 // frame, and the rest of the run is simulated again every frame: a run that no longer lands gets another plan, or the bot brakes on
@@ -46,6 +54,11 @@
 #define GJ_FREE_MARGIN	0.25f	// s, as LEG_MARGIN
 #define GJ_FREE_PART	0.6f	// of the price's seconds, which hold the look for a plan from standing; the plan's own time is checked before the run
 #define GJ_LONGEST	25		// s for all of it
+#define GJ_ALIAS	32
+#define GJ_LINE_S	3		// s to line up at a sill
+#define GJ_QUEUE_S	1.2f	// s to wait for a mate in the way
+#define GJ_OPEN_S	3.f		// s after the go: the way out is still the countdown's
+#define GJ_GROUP	1000	// from here on: a jump that is its own group
 #define GJ_MASK		(MASK_PLAYERSOLID & ~CONTENTS_MONSTER)	// mates move on: not planned around
 
 typedef struct
@@ -77,7 +90,7 @@ typedef struct
 	float view;
 } gj_pol_t;
 
-enum { GJ_OFF, GJ_SEARCH, GJ_RUN, GJ_BRAKE, GJ_WALK };
+enum { GJ_OFF, GJ_SEARCH, GJ_RUN, GJ_BRAKE, GJ_WALK, GJ_LINE, GJ_OVER };
 typedef struct
 {
 	int phase, k, t0, last_frame, cand, wait_until;
@@ -91,7 +104,18 @@ typedef struct
 	qboolean abort, moving, walked, from_move, first;	// first = the run is on its first plan
 	int stops, find_t0;	// runs stopped and begun again; when this search began
 	float in_v;
+	int queued;	// frames spent behind a mate at a sill
+	float over_v, view;
 } gj_bot_t;
+
+// The opening of a "sill" jump, along the line start -> landing
+typedef struct
+{
+	qboolean word, ok;
+	float ux, uy, len;
+	float face, back;	// where the wall stops a body, from the start and from the landing
+	float half;			// free to each side of the line
+} gj_sill_t;
 
 static gj_jump_t gj[GJ_MAX];
 static int gj_n;
@@ -102,6 +126,12 @@ static gj_plan_t gj_won[GJ_MAX][2][GJ_WON];	// [from standing, from the move]
 static qboolean gj_timed;	// the file has a line "timed"
 static struct { qboolean ok, stand, ladder; float t, miss, back, dead; } gj_price[GJ_MAX];
 static struct { int at, health, enemy, landing, mate, place; } gj_no[GJ_MAX];	// links reached, and not taken because of
+static gj_sill_t gj_sill[GJ_MAX];
+static struct { int from, to, k; } gj_alias[GJ_ALIAS];	// the nav's own links through a sill's opening
+static int gj_alias_n;
+static int gj_group[GJ_MAX];	// "roll": 0 = every bot has the link
+static unsigned gj_salt;	// this match's
+static int gj_round, gj_lca;
 static int gj_won_n[GJ_MAX][2], gj_last_start[GJ_MAX];
 static struct { int rolls, search, noplan, runs, stops, aborts, jumps, landed, missed, hurt, died; } gj_c[GJ_MAX];
 static unsigned gj_seed = 195;
@@ -549,6 +579,116 @@ static int gj_near(const vec3_t p, float rad)
 static int gj_close_holes(void);
 static int gj_close_traps(void);
 
+static qboolean gj_clear(const vec3_t a, const vec3_t b)
+{
+	const trace_t tr = gi.trace(a, tv(-16, -16, -24), tv(16, 16, 32), b, NULL, MASK_PLAYERSOLID);
+	return !tr.startsolid && tr.fraction == 1.f;
+}
+
+static void gj_at(const gj_jump_t *j, const gj_sill_t *w, float along, float aside, float z, vec3_t p)
+{
+	VectorSet(p, j->start[0] + along * w->ux - aside * w->uy, j->start[1] + along * w->uy + aside * w->ux, z);
+}
+
+// The wall's two faces and the opening's width on the line of jump k
+static void gj_sill_find(int k)
+{
+	const gj_jump_t *j = &gj[k];
+	gj_sill_t *w = &gj_sill[k];
+	const float dx = j->land[0] - j->start[0], dy = j->land[1] - j->start[1];
+	vec3_t a, b;
+	w->ok = false;
+	w->len = hypotf(dx, dy);
+	if (w->len < 32.f || j->dmg > 0.f)	// nothing here looks at the price of a fall
+		return;
+	w->ux = dx / w->len;
+	w->uy = dy / w->len;
+	gj_at(j, w, 0.f, 0.f, j->start[2] + 1.f, a);
+	gj_at(j, w, w->len, 0.f, j->start[2] + 1.f, b);
+	const trace_t t1 = gi.trace(a, tv(-16, -16, -24), tv(16, 16, 32), b, NULL, MASK_PLAYERSOLID);
+	gj_at(j, w, w->len, 0.f, j->land[2] + 1.f, a);
+	gj_at(j, w, 0.f, 0.f, j->land[2] + 1.f, b);
+	const trace_t t2 = gi.trace(a, tv(-16, -16, -24), tv(16, 16, 32), b, NULL, MASK_PLAYERSOLID);
+	if (t1.startsolid || t2.startsolid || t1.fraction == 1.f || t2.fraction == 1.f)
+		return;
+	w->face = t1.fraction * w->len;
+	w->back = w->len - t2.fraction * w->len;
+	if (w->back < w->face)
+		return;
+	for (float up = 8.f; up <= 44.f; up += 2.f)
+	{
+		gj_at(j, w, w->face - 1.f, 0.f, j->start[2] + up, a);
+		gj_at(j, w, w->back + 1.f, 0.f, j->start[2] + up, b);
+		if (!gj_clear(a, b))
+			continue;
+		for (w->half = 0.f; w->half < 32.f; w->half += 1.f)
+		{
+			vec3_t c, d;
+			gj_at(j, w, (w->face + w->back) * 0.5f, -w->half - 1.f, j->start[2] + up, c);
+			gj_at(j, w, (w->face + w->back) * 0.5f, w->half + 1.f, j->start[2] + up, d);
+			if (!gj_clear(c, c) || !gj_clear(d, d))
+				break;
+		}
+		w->ok = w->half >= 6.f;
+		return;
+	}
+}
+
+// The nearest node on this side of the wall
+static int gj_side(const vec3_t p, float rad)
+{
+	int best = INVALID;
+	float bd = rad;
+	const vec3_t a = { p[0], p[1], p[2] + 18.f };
+	for (int i = 0; i < numnodes; i++)
+	{
+		if (!nodes[i].inuse || nodes[i].type == NODE_LADDER || nodes[i].type == NODE_POI_LOOKAT || fabsf(nodes[i].origin[2] - p[2]) > 24.f)
+			continue;
+		const float d = VectorDistanceXY(nodes[i].origin, (float *)p);
+		const vec3_t b = { nodes[i].origin[0], nodes[i].origin[1], a[2] };
+		if (d < bd && gj_clear(a, b))
+		{
+			bd = d;
+			best = i;
+		}
+	}
+	return best;
+}
+
+static qboolean gj_has_link(int a, int b)
+{
+	for (int l = 0; l < nodes[a].num_links; l++)
+		if (nodes[a].links[l].targetNode == b)
+			return true;
+	return false;
+}
+
+// The nav's own links from one side of the opening to the other
+static void gj_sill_alias(int k)
+{
+	const gj_jump_t *j = &gj[k];
+	const vec3_t a = { j->start[0], j->start[1], j->start[2] + 18.f }, b = { j->land[0], j->land[1], j->land[2] + 18.f };
+	for (int i = 0; i < numnodes; i++)
+	{
+		const vec3_t p = { nodes[i].origin[0], nodes[i].origin[1], a[2] };
+		if (!nodes[i].inuse || fabsf(nodes[i].origin[2] - j->start[2]) > 24.f || VectorDistanceXY(nodes[i].origin, (float *)j->start) > 128.f || !gj_clear(a, p))
+			continue;
+		for (int l = 0; l < nodes[i].num_links; l++)
+		{
+			const int t = nodes[i].links[l].targetNode;
+			if (t < 0 || t >= numnodes || (i == j->from && t == j->to) || nodes[i].links[l].targetNodeType == NODE_POI_LOOKAT || fabsf(nodes[t].origin[2] - j->land[2]) > 24.f ||
+				VectorDistanceXY(nodes[t].origin, (float *)j->land) > 128.f)
+				continue;
+			const vec3_t q = { nodes[t].origin[0], nodes[t].origin[1], b[2] };
+			if (gj_alias_n == GJ_ALIAS || !gj_clear(b, q) || gj_clear(p, q))
+				continue;
+			gj_alias[gj_alias_n].from = i;
+			gj_alias[gj_alias_n].to = t;
+			gj_alias[gj_alias_n++].k = k;
+		}
+	}
+}
+
 static qboolean gj_sane(const float *v, int n, float most)
 {
 	for (int i = 0; i < n; i++)
@@ -570,6 +710,10 @@ void BOTLIB_GapLinks(void)
 	memset(gj_c, 0, sizeof(gj_c));
 	memset(gj_own, 0, sizeof(gj_own));
 	memset(gj_price, 0, sizeof(gj_price));
+	memset(gj_sill, 0, sizeof(gj_sill));
+	gj_alias_n = 0;
+	memset(gj_group, 0, sizeof(gj_group));
+	gj_round = gj_lca = 0;
 	memset(gj_no, 0, sizeof(gj_no));
 	char path[MAX_OSPATH + MAX_QPATH + 8], line[256];
 	Q_snprintf(path, sizeof(path), "%s/%s.gapj", bot_gapj_dir->string, level.mapname);
@@ -642,6 +786,21 @@ void BOTLIB_GapLinks(void)
 				gj_price[k].ladder = true;
 			continue;
 		}
+		if (sscanf(line, "sill %d", &k) == 1)
+		{
+			if (k >= 0 && k < GJ_MAX)
+				gj_sill[k].word = true;
+			continue;
+		}
+		int gr = 0;
+		const int nr = sscanf(line, "roll %d %d", &k, &gr);
+		if (nr >= 1)
+		{
+			bad = k < 0 || k >= GJ_MAX || (nr == 2 && (gr < 1 || gr >= GJ_GROUP));
+			if (!bad)
+				gj_group[k] = nr == 2 ? gr : GJ_GROUP + k;
+			continue;
+		}
 		if (sscanf(line, "stand %d", &k) == 1)
 		{
 			if (k >= 0 && k < GJ_MAX)
@@ -676,12 +835,28 @@ void BOTLIB_GapLinks(void)
 		gj_n = 0;
 		return;
 	}
+	for (int k = 0; k < gj_n; k++)
+		if (gj_group[k])
+		{
+			gj_salt = rand();	// only then: the game's own numbers stay as they are for other files
+			break;
+		}
 	const int closed = gj_bits() & 512 ? gj_close_holes() : 0;
 	for (int k = 0; k < gj_n; k++)
 	{
 		gj_jump_t *j = &gj[k];
+		if (gj_sill[k].word)
+		{
+			gj_sill_find(k);
+			j->from = gj_sill[k].ok ? gj_side(j->start, 128.f) : INVALID;
+			j->to = gj_sill[k].ok ? gj_side(j->land, 128.f) : INVALID;
+			if (!gj_sill[k].ok)
+				gi.dprintf("GAPJ ERROR jump %d: no opening on its line\n", k);
+			else if (gj_bits() & 8)
+				Com_Printf("GAPJ sill %d wall %.0f to %.0f of %.0f u, free %.0f u aside\n", k, gj_sill[k].face, gj_sill[k].back, gj_sill[k].len, gj_sill[k].half);
+		}
 		const int a = j->from, b = j->to;
-		if ((gj_bits() & 4) && (!(gj_bits() & 256) || gj_price[k].ok) && a != INVALID && b != INVALID && BOTLIB_AddNodeLink(a, b, NODE_JUMP, true))
+		if ((gj_bits() & 4) && (!(gj_bits() & 256) || gj_price[k].ok) && a != INVALID && b != INVALID && (BOTLIB_AddNodeLink(a, b, NODE_JUMP, true) || (gj_sill[k].ok && gj_has_link(a, b))))
 		{
 			qboolean seen = false;
 			for (int l = 0; l < nodes[a].num_links; l++)
@@ -689,6 +864,8 @@ void BOTLIB_GapLinks(void)
 			links += seen;
 			if (!seen)
 				gi.dprintf("GAPJ ERROR link %d is not in the nav\n", k);
+			if (gj_sill[k].ok)
+				gj_sill_alias(k);
 		}
 		else
 			j->from = j->to = INVALID;
@@ -808,7 +985,50 @@ static int gj_link(int from, int to)
 	for (int k = 0; k < gj_n; k++)
 		if (gj[k].from == from && gj[k].to == to && from != INVALID)
 			return k;
+	for (int i = 0; i < gj_alias_n; i++)
+		if (gj_alias[i].from == from && gj_alias[i].to == to)
+			return gj_alias[i].k;
 	return -1;
+}
+
+// A link through a sill's opening: no hard link for the lanes
+qboolean BOTLIB_GapSill(int from, int to)
+{
+	if (!gj_n || strcmp(gj_map, level.mapname))
+		return false;
+	const int k = gj_link(from, to);
+	return k >= 0 && gj_sill[k].ok;
+}
+
+static void gj_round_clock(void)
+{
+	if (lights_camera_action > 0 && gj_lca <= 0)
+		gj_round++;
+	gj_lca = lights_camera_action;
+}
+
+// Has this bot the link of jump k now?
+static qboolean gj_may(const edict_t *ent, int k)
+{
+	if (!gj_group[k] || !ent || !ent->client)
+		return true;
+	gj_round_clock();
+	unsigned h = gj_salt ^ (unsigned)(ent - g_edicts) * 0x9e3779b1u ^ (unsigned)gj_round * 0x85ebca6bu ^ (unsigned)gj_group[k] * 0xc2b2ae35u;
+	h = (h ^ (h >> 16)) * 0x7feb352du;
+	h = (h ^ (h >> 15)) * 0x846ca68bu;
+	h ^= h >> 16;
+	const qboolean open = lights_camera_action > 0 || BOTLIB_TAC_SecondsSinceAction() <= GJ_OPEN_S;
+	return (h >> 8) / 16777216.f < (open ? gj[k].share_cd : gj[k].share_live);
+}
+
+// The same answer for a group's first jump; true when the file rolls for no such group
+qboolean BOTLIB_GapRoll(const edict_t *ent, int group)
+{
+	if (group > 0 && gj_n && !strcmp(gj_map, level.mapname))
+		for (int k = 0; k < gj_n; k++)
+			if (gj_group[k] == group)
+				return gj_may(ent, k);
+	return true;
 }
 
 // Falls are free for a jump that begins in s seconds
@@ -827,6 +1047,8 @@ float BOTLIB_GapCost(const edict_t *ent, int from, int to, float at_s)
 	const int k = gj_link(from, to);
 	if (k < 0)
 		return -1.f;
+	if (!gj_may(ent, k))
+		return -2.f;
 	if (gj_bits() & 256)
 	{
 		const float t = 300.f * gj_price[k].t + gj_price[k].miss * gj_price[k].back;
@@ -904,6 +1126,8 @@ static void gj_begin(edict_t *self, gj_bot_t *b, int k, int phase)
 	b->abort = false;
 	b->walked = phase == GJ_WALK;
 	b->in_v = sqrtf(self->velocity[0] * self->velocity[0] + self->velocity[1] * self->velocity[1]);
+	b->queued = 0;
+	b->view = self->client->ps.viewangles[YAW];
 	b->moving = phase == GJ_SEARCH && b->in_v > 100.f && !(gj_bits() & 64) && !gj_price[b->k].stand;
 	b->wait_until = level.framenum + (b->in_v > 100.f ? 0 : 1 + (int)(gj_rand() * 7));
 	gj_c[k].search++;
@@ -925,6 +1149,159 @@ static int gj_taken(const edict_t *self, const gj_jump_t *j)
 			return 1;
 	}
 	return 0;
+}
+
+static void gj_lane_at(const gj_jump_t *j, const gj_sill_t *w, const vec3_t o, float *along, float *aside)
+{
+	const float dx = o[0] - j->start[0], dy = o[1] - j->start[1];
+	*along = dx * w->ux + dy * w->uy;
+	*aside = dy * w->ux - dx * w->uy;
+}
+
+// On the side of the wall the jump begins from
+static qboolean gj_before(int k, const vec3_t o)
+{
+	float a, e;
+	gj_lane_at(&gj[k], &gj_sill[k], o, &a, &e);
+	return a < gj_sill[k].face + 4.f && fabsf(o[2] - gj[k].start[2]) <= 20.f;
+}
+
+// A mate in the opening or right behind it. In the countdown mates are passed through
+static qboolean gj_sill_mate(const edict_t *self, int k)
+{
+	float a, e, ma, me;
+	gj_lane_at(&gj[k], &gj_sill[k], self->s.origin, &a, &e);
+	for (int i = 1; i <= game.maxclients; i++)
+	{
+		const edict_t *m = g_edicts + i;
+		if (m == self || !m->inuse || !m->client || m->solid != SOLID_BBOX || !IS_ALIVE(m) || !OnSameTeam((edict_t *)self, (edict_t *)m) || fabsf(m->s.origin[2] - gj[k].start[2]) > 72.f)
+			continue;
+		gj_lane_at(&gj[k], &gj_sill[k], m->s.origin, &ma, &me);
+		if (ma > a && ma < gj_sill[k].back + 48.f && fabsf(me) < 33.f)
+			return true;
+	}
+	return false;
+}
+
+// One 25 ms command at a sill: towards the line and the wall, over it with over_v
+static void gj_sill_cmd(int k, const vec3_t o, const vec3_t v, qboolean ground, qboolean over, qboolean up, float over_v, float *view, usercmd_t *c)
+{
+	const gj_sill_t *w = &gj_sill[k];
+	float a, e;
+	gj_lane_at(&gj[k], w, o, &a, &e);
+	const float va = v[0] * w->ux + v[1] * w->uy, ve = v[1] * w->ux - v[0] * w->uy, keep = ground ? 0.85f : 1.f;
+	float da, de;
+	if (over)
+	{
+		da = over_v;
+		de = Q_clipf(-e * 6.f, -150.f, 150.f);
+	}
+	else
+	{
+		de = Q_clipf(-e * 10.f, -280.f, 280.f);
+		da = fminf(sqrtf(300.f * 300.f - de * de), Q_clipf((w->face - a) * 8.f, -100.f, 300.f));
+	}
+	float wa = da + 3.f * (da - va * keep), we = de + 3.f * (de - ve * keep);
+	const float m = hypotf(wa, we), lane = RAD2DEG(atan2f(w->uy, w->ux));
+	if (m > 300.f)
+	{
+		wa *= 300.f / m;
+		we *= 300.f / m;
+	}
+	*view = remainderf(*view + 0.35f * remainderf(lane - *view, 360.f), 360.f);
+	const float rel = DEG2RAD(lane - *view);
+	memset(c, 0, sizeof(*c));
+	c->msec = 1000 / HZ / GJ_SUB;
+	c->angles[YAW] = ANGLE2SHORT(*view);
+	c->forwardmove = (short)lroundf(wa * cosf(rel) - we * sinf(rel));
+	c->sidemove = (short)lroundf(-wa * sinf(rel) - we * cosf(rel));
+	c->upmove = up ? SPEED_RUN : 0;
+}
+
+// Behind the wall, standing on the landing
+static qboolean gj_sill_down(int k, const vec3_t o, qboolean ground)
+{
+	float a, e;
+	gj_lane_at(&gj[k], &gj_sill[k], o, &a, &e);
+	return ground && a > gj_sill[k].back - 1.f && fabsf(o[2] - gj[k].land[2]) <= 8.f;
+}
+
+// From the bot's own state, a jump at command d (below 0 = already jumped): the commands until it stands behind the wall, or -1
+static int gj_sill_sim(edict_t *self, int k, int d, float over_v, float aside, float push, float view)
+{
+	const gj_jump_t *j = &gj[k];
+	const gj_sill_t *w = &gj_sill[k];
+	pmove_t pm;
+	vec3_t o, v;
+	gj_pm_start(self, &pm);
+	VectorCopy(self->s.origin, o);
+	VectorCopy(self->velocity, v);
+	if (aside || push)
+	{
+		o[0] -= aside * w->uy;
+		o[1] += aside * w->ux;
+		v[0] -= push * w->uy;
+		v[1] += push * w->ux;
+		for (int i = 0; i < 2; i++)
+		{
+			pm.s.origin[i] = o[i] * 8;
+			pm.s.velocity[i] = v[i] * 8;
+		}
+	}
+	float vf = v[2], dl = 0.f;
+	for (int n = 0; n < 72; n++)
+	{
+		const qboolean ground = (pm.s.pm_flags & PMF_ON_GROUND) != 0;
+		if (n % GJ_SUB == 0)
+		{
+			dl = fmaxf(dl, gj_fall(v[2], vf, ground));
+			vf = v[2];
+		}
+		if (n > d && gj_sill_down(k, o, ground))
+		{
+			for (int b = 0; b < 16; b++)
+			{
+				gj_brake(v, view, &pm.cmd);
+				gj_step(&pm, o, v);
+				if ((n + b + 1) % GJ_SUB == 0)
+				{
+					dl = fmaxf(dl, gj_fall(v[2], vf, (pm.s.pm_flags & PMF_ON_GROUND) != 0));
+					vf = v[2];
+				}
+			}
+			const float r = DEG2RAD(j->lyaw), dx = o[0] - j->land[0], dy = o[1] - j->land[1];
+			return (pm.s.pm_flags & PMF_ON_GROUND) && dl <= 30.f && fabsf(o[2] - j->land[2]) <= 20.f && fabsf(dx * cosf(r) + dy * sinf(r)) <= j->ldepth && fabsf(dy * cosf(r) - dx * sinf(r)) <= j->lwidth ? n : -1;
+		}
+		if (n > d + 6 && ground && gj_before(k, o))
+			return -1;
+		gj_sill_cmd(k, o, v, ground, n >= d, n == d, over_v, &view, &pm.cmd);
+		gj_step(&pm, o, v);
+		if (o[2] < fminf(j->start[2], j->land[2]) - 48.f || pm.waterlevel > 0)
+			return -1;
+	}
+	return -1;
+}
+
+static const float gj_over_v[] = { 300.f, 200.f, 120.f };
+
+// The command of this frame to jump at, or -1
+static int gj_sill_go(edict_t *self, gj_bot_t *b)
+{
+	static const float t[4][2] = { { 3, 15 }, { -3, 15 }, { 3, -15 }, { -3, -15 } };
+	for (int i = 0; i < 3; i++)
+		for (int d = 0; d < GJ_SUB; d++)
+		{
+			if (gj_sill_sim(self, b->k, d, gj_over_v[i], 0.f, 0.f, b->view) < 0)
+				continue;
+			int ok = 0;
+			while (ok < 4 && gj_sill_sim(self, b->k, d, gj_over_v[i], t[ok][0], t[ok][1], b->view) >= 0)
+				ok++;
+			if (ok < 4)
+				continue;
+			b->over_v = gj_over_v[i];
+			return d;
+		}
+	return -1;
 }
 
 // timed: a fall that was to be free no longer lands before the go (secs = the run and the flight)
@@ -969,7 +1346,7 @@ static void gj_link_check(edict_t *self, gj_bot_t *b)
 	if (!self->groundentity)
 		return;
 	const float dz = fminf(fabsf(self->s.origin[2] - j->start[2]), fabsf(self->s.origin[2] - j->take[2])), d = gj_lane(j, self->s.origin);
-	const qboolean near = dz <= 20.f && d <= j->srad;
+	const qboolean sill = gj_sill[k].ok, side = !sill || gj_before(k, self->s.origin), near = side && dz <= 20.f && d <= j->srad;
 	if (!at && !near)
 		return;
 	if (gj_timed && j->dmg > 0.f && b->late_round[k] != BOTLIB_TAC_Round() + 1 && !gj_free(self, k, 0.f))
@@ -977,7 +1354,7 @@ static void gj_link_check(edict_t *self, gj_bot_t *b)
 		gj_look_again(self, b, k);
 		return;
 	}
-	const qboolean far = !near && dz <= 20.f && VectorDistanceXY(self->s.origin, (float *)j->start) <= 160.f;
+	const qboolean far = !near && side && dz <= 20.f && VectorDistanceXY(self->s.origin, (float *)j->start) <= 160.f;
 	int wait = 0;
 	if (at)
 		gj_no[k].at++;
@@ -989,7 +1366,7 @@ static void gj_link_check(edict_t *self, gj_bot_t *b)
 		gj_no[k].health++, wait = 10 * HZ;
 	else if (!lca && self->bot.see_enemies)
 		gj_no[k].enemy++, wait = 3 * HZ;
-	else
+	else if (!sill)
 	{
 		const int q = gj_taken(self, j);
 		if (q == 2)
@@ -999,7 +1376,7 @@ static void gj_link_check(edict_t *self, gj_bot_t *b)
 	}
 	if (!wait)
 	{
-		gj_begin(self, b, k, near ? GJ_SEARCH : GJ_WALK);
+		gj_begin(self, b, k, sill ? GJ_LINE : near ? GJ_SEARCH : GJ_WALK);
 		return;
 	}
 	if (!at)
@@ -1024,6 +1401,8 @@ static void gj_begin_check(edict_t *self, gj_bot_t *b)
 		const gj_jump_t *j = &gj[k];
 		if (b->avoid_until[k] > level.framenum || fmin(fabsf(self->s.origin[2] - j->start[2]), fabsf(self->s.origin[2] - j->take[2])) > 20.f)
 			continue;
+		if (gj_sill[k].word && (!gj_sill[k].ok || !gj_before(k, self->s.origin)))
+			continue;
 		const qboolean link = j->from != INVALID && self->bot.current_node == j->from && self->bot.next_node == j->to;
 		if ((fast ? gj_lane(j, self->s.origin) : VectorDistanceXY(self->s.origin, (float *)j->start)) > (link ? j->srad + 48.f : j->srad))
 			continue;
@@ -1045,7 +1424,7 @@ static void gj_begin_check(edict_t *self, gj_bot_t *b)
 				continue;
 			}
 		}
-		gj_begin(self, b, k, GJ_SEARCH);
+		gj_begin(self, b, k, gj_sill[k].ok ? GJ_LINE : GJ_SEARCH);
 		return;
 	}
 }
@@ -1192,11 +1571,137 @@ static void gj_clock(clock_t t)
 		gj_ms_max = ms;
 }
 
+// A frame at a sill. false = the ordinary movement goes on
+static qboolean gj_sill_think(edict_t *self, gj_bot_t *b)
+{
+	const int k = b->k;
+	const gj_jump_t *j = &gj[k];
+	const qboolean bits8 = (gj_bits() & 8) != 0;
+	usercmd_t c;
+	int d = -1;
+	gj_pass = self;
+	if (self->s.origin[2] < fminf(j->start[2], j->land[2]) - 48.f)
+	{
+		gj_c[k].missed++;
+		gj_end(self, b, "missed");
+		return false;
+	}
+	if (b->phase == GJ_LINE)
+	{
+		if ((lights_camera_action <= 0 && self->bot.see_enemies) || (self->groundentity && !gj_before(k, self->s.origin)))
+		{
+			gj_end(self, b, "disturbed");
+			return false;
+		}
+		const float sp = hypotf(self->velocity[0], self->velocity[1]);
+		if (self->groundentity && sp > 1.f)
+		{
+			const vec3_t p = { self->s.origin[0] + self->velocity[0] / sp * 24.f, self->s.origin[1] + self->velocity[1] / sp * 24.f, self->s.origin[2] + 18.f }, q = { p[0], p[1], p[2] - 78.f };
+			const trace_t tr = gj_trace(p, tv(-16, -16, -24), tv(16, 16, 32), q);
+			if (!tr.startsolid && tr.fraction == 1.f)
+				return gj_refuse(self, b, "no floor");
+		}
+		if (gj_sill_mate(self, k))
+		{
+			gj_no[k].mate++;
+			if (++b->queued > GJ_QUEUE_S * HZ)
+			{
+				gj_end(self, b, "a mate in the way");
+				b->avoid_until[k] = level.framenum + HZ;
+				return false;
+			}
+		}
+		else if (level.framenum - b->find_t0 - b->queued > GJ_LINE_S * HZ)
+			return gj_refuse(self, b, "not in line in time");
+		else
+		{
+			const clock_t clk = clock();
+			float a, e;
+			gj_lane_at(j, &gj_sill[k], self->s.origin, &a, &e);
+			if (fabsf(e) < gj_sill[k].half + 16.f && a > gj_sill[k].face - 128.f)
+				d = gj_sill_go(self, b);
+			gj_clock(clk);
+		}
+	}
+	else
+	{
+		if (level.framenum - b->air_t0 > 2 * HZ)
+		{
+			gj_c[k].missed++;
+			gj_end(self, b, "hung");
+			return false;
+		}
+		const clock_t clk = clock();
+		if (gj_sill_sim(self, k, -1, b->over_v, 0.f, 0.f, b->view) < 0)
+			for (int i = 0; i < 3; i++)
+				if (gj_sill_sim(self, k, -1, gj_over_v[i], 0.f, 0.f, b->view) >= 0)
+				{
+					b->over_v = gj_over_v[i];
+					break;
+				}
+		gj_clock(clk);
+	}
+	for (int ss = 0; ss < GJ_SUB && IS_ALIVE(self); ss++)
+	{
+		const qboolean ground = (self->client->ps.pmove.pm_flags & PMF_ON_GROUND) != 0;
+		if (ss == d)
+		{
+			b->phase = GJ_OVER;
+			b->air_t0 = level.framenum;
+			b->take_v = hypotf(self->velocity[0], self->velocity[1]);
+			gj_c[k].runs++;
+			gj_c[k].jumps++;
+			if (bits8)
+				gi.dprintf("GAPJ take-off bot %d jump %d at %.0f %.0f %.0f speed %.0f\n", (int)(self - g_edicts), k, self->s.origin[0], self->s.origin[1], self->s.origin[2], b->take_v);
+		}
+		if (b->phase == GJ_BRAKE)
+			gj_brake(self->velocity, b->view, &c);
+		else if (b->phase == GJ_OVER && ss != d && gj_sill_down(k, self->s.origin, ground))
+		{
+			b->phase = GJ_BRAKE;
+			gj_brake(self->velocity, b->view, &c);
+		}
+		else
+			gj_sill_cmd(k, self->s.origin, self->velocity, ground, b->phase == GJ_OVER, ss == d, b->over_v, &b->view, &c);
+		gj_run_cmd(self, &c, ss);
+	}
+	if (!IS_ALIVE(self))
+	{
+		gj_c[k].died++;
+		if (bits8)
+			gi.dprintf("GAPJ died bot %d jump %d at the sill\n", (int)(self - g_edicts), k);
+		b->phase = GJ_OFF;
+	}
+	else if (b->phase == GJ_BRAKE)
+	{
+		gj_c[k].landed++;
+		if (self->health < b->hp0)
+			gj_c[k].hurt++;
+		gj_end(self, b, "landed");
+		b->avoid_until[k] = level.framenum;
+	}
+	else if (b->phase == GJ_OVER && level.framenum - b->air_t0 >= 2 && self->groundentity && gj_before(k, self->s.origin))
+	{
+		if (b->stops >= 2)
+		{
+			gj_c[k].aborts++;
+			gj_end(self, b, "aborted");
+			return true;
+		}
+		b->stops++;	// fell back: once more
+		gj_c[k].stops++;
+		b->phase = GJ_LINE;
+		b->find_t0 = level.framenum;
+	}
+	return true;
+}
+
 // BOTLIB_Think, after the perception: true = the frame was the executor's
 qboolean BOTLIB_GapThink(edict_t *self)
 {
 	if (!gj_n || strcmp(gj_map, level.mapname))
 		return false;
+	gj_round_clock();
 	gj_bot_t *b = &gj_bot[self - g_edicts];
 	if (b->phase != GJ_OFF && (level.framenum - b->last_frame > 1 || level.framenum < b->last_frame))
 		b->phase = GJ_OFF;	// died, paused or a new round
@@ -1218,6 +1723,8 @@ qboolean BOTLIB_GapThink(edict_t *self)
 		gj_end(self, b, "water or ladder");
 		return false;
 	}
+	if (gj_sill[b->k].ok)
+		return gj_sill_think(self, b);
 	if (b->phase == GJ_SEARCH)
 	{
 		const float sp = sqrtf(self->velocity[0] * self->velocity[0] + self->velocity[1] * self->velocity[1]);

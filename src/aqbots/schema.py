@@ -9,7 +9,7 @@ NEW_MAPS = """
 187city adriatic2 airport2 aqnitrop backyard barnyard beach beer bloodspa bomba2 boxfactory bwcity bwcity2 cloud country country2 deepjungle derailed
 district dose epictown2 facility2 factory ferron fever ff forest grad grad2 hazelxmas hidden3 hydro industrial jungle1 junglecity junkke2 kingslanding
 mesto mokum murky neocity newrok nightwalk other plaza ragetown rantasauna rcity rexro riot roadtrip rooftops sector7 serebryanka silitex2 slaught
-sludge1 spaceoddity summah summerplace2 templeofdoom tiny tjt torabora uphill urban2r wfall2 wfall3
+sludge1 spaceoddity summah summerplace2 templeofdoom tiny tjt torabora uphill urban urban2r wfall2 wfall3
 """.split()
 MAPS = {*OLD_MAPS, *NEW_MAPS}
 GUNS = {"", "m4", "sniper", "machn", "shotg", "cannon", "blast", "dual", "knife", "handgr"}

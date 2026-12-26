@@ -56,7 +56,7 @@ If you were given a link to a data source, put it into `config/local.toml` (`bas
 
 ### Maps
 
-The maps belong to their makers and aren't ours to hand out. The public release has 15 of the 86 the tools know. The others come from your own AQtion, which fetches a map when you
+The maps belong to their makers and aren't ours to hand out. The public release has 15 of the 87 the tools know. The others come from your own AQtion, which fetches a map when you
 join a server that plays it: `uv run aqbots game --maps ~/path/to/AQtion` copies what is there and says when a map is another version than the one the project uses.
 
 ## Where things are

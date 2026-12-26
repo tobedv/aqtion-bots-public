@@ -1095,6 +1095,8 @@ void BOTLIB_PDropFrame(edict_t *self);
 void BOTLIB_PDropFire(edict_t *self, usercmd_t *ucmd);
 void BOTLIB_GapLinks(void);									// bot_gapj (botlib_gapj.c): people's jumps over wide gaps
 float BOTLIB_GapCost(const edict_t *ent, int from, int to, float at_s);
+qboolean BOTLIB_GapSill(int from, int to);
+qboolean BOTLIB_GapRoll(const edict_t *ent, int group);		// a "roll" group of the .gapj: may this bot, now?
 qboolean BOTLIB_GapThink(edict_t *self);
 void BOTLIB_GapGuard(edict_t *self, usercmd_t *ucmd);
 void BOTLIB_HUMAN_RemoveLink(int a, int l);

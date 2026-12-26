@@ -1,11 +1,11 @@
 # Status, December 2026
 
-Version 5.6 of the bots is the one that plays on [aq.elva.land](https://aq.elva.land), on 86 maps. `engine/` is the code it runs on. Its settings, tables and networks aren't in this repo,
+Version 5.6 of the bots is the one that plays on [aq.elva.land](https://aq.elva.land), on 87 maps. `engine/` is the code it runs on. Its settings, tables and networks aren't in this repo,
 so what you start here are the plain bots: the same code without anybody's tables. A few averages over many people's matches, such as how long a bandage takes or how fast a view turns, stand in the code itself.
 
 ## What works
 
-- Plain bots on any of the 86 maps the tools know: they build their own way through a map at the first start.
+- Plain bots on any of the 87 maps the tools know: they build their own way through a map at the first start.
 - In a fight the learned bots of 5.6 differ from each other as their players do. Correlation over the bots with matches of their player that were held back: .92 to .95 for how often they move sideways and
   how often they shoot while standing, .70 for how long they keep going one way. View, aim, weapon habits, bandaging, places and climbs come from about 20 tables per player.
 - The test bench: `aqbots compare` gives a finished result the same way every time, and says when there are too few matches to tell.
@@ -16,7 +16,7 @@ so what you start here are the plain bots: the same code without anybody's table
 - A bot gets stuck about four times an hour alive, on some maps more. `wizs` has rare matches with more than ten.
 - The bots of 5.6 that move in a fight like their player fall to their death more often than before (+20% [6, 37]) and win slightly fewer rounds against the same bots without it (48.9% [48.0, 49.7]).
   It was kept as a choice for likeness. That test is `sample/result`.
-- 68 of the 86 maps are new and little tried.
+- 69 of the 87 maps are new and little tried.
 
 ## What didn't work
 
@@ -34,7 +34,7 @@ so what you start here are the plain bots: the same code without anybody's table
 
 | What | Needs | Why |
 |---|---|---|
-| Play on the 68 new maps and write down where bots get stuck, fall or stand still: map, place (`viewpos` in the console), what happened | the game | few people have played them with bots |
+| Play on the 69 new maps and write down where bots get stuck, fall or stand still: map, place (`viewpos` in the console), what happened | the game | few people have played them with bots |
 | Fall deaths, plain bots too: where and why? | the test bench | the one fault 5.6 shipped with knowingly |
 | Jumps from roof to roof: the code follows a list of jumps per map (`bot_gapj`). Which ones do people make, and can the bots do them? | public recordings | people take ways the bots don't have |
 | The map files no step here makes yet, see `docs/PIPELINE.md` | public recordings | with them anyone can prepare a map from recordings |
