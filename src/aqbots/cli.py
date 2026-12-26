@@ -147,9 +147,9 @@ def cmd_host(a, cfg):
     if a.version != versions.PLAIN:
         x = lineups.draw({k: float(v.split()[2]) for k, v in versions.roster(bots).items()}, [a.map], 1, random.randrange(10**6))[0]
         ids = [k for pair in zip(x["t1"], x["t2"], strict=True) for k in pair]
-    cmd = match.host(a.map, config.path(cfg, "out") / "host", engine, gd, bots if ids else None, settings, ids)
+    cmd, home = match.host(a.map, config.path(cfg, "out") / "host", engine, gd, bots if ids else None, settings, ids)
     try:
-        subprocess.run(cmd, stdin=None if sys.stdin.isatty() else subprocess.PIPE)
+        subprocess.run(cmd, cwd=home, stdin=None if sys.stdin.isatty() else subprocess.PIPE)
     except KeyboardInterrupt:
         pass
 

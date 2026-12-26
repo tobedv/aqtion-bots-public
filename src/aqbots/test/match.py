@@ -117,8 +117,8 @@ def play(m: dict, slot: int, root: Path, engine: Path, game: Path, bots: Path | 
     return r
 
 
-def host(name: str, root: Path, engine: Path, game: Path, bots: Path | None, settings: dict[str, str], ids: list[str]) -> list[str]:
-    """the command line of a server you can join from your own AQtion, on this machine only. No ids: ten plain bots that need no data"""
+def host(name: str, root: Path, engine: Path, game: Path, bots: Path | None, settings: dict[str, str], ids: list[str]) -> tuple[list[str], Path]:
+    """the command line of a server you can join from your own AQtion, on this machine only, and the folder to start it in: the game looks for ./action there. No ids: ten plain bots that need no data"""
     server, lib = engine_files(engine)
     h, port = home(root, 0, bots, lib), free_port(0)
     kv = {**{k: str(v) for k, v in BASE.items() if not k.startswith("sv_mvd")}, "timelimit": "20", "bot_debug": "0", "auto_join": "1", "use_balancer": "0", **settings}
@@ -132,4 +132,6 @@ def host(name: str, root: Path, engine: Path, game: Path, bots: Path | None, set
     for i, x in enumerate(ids):
         cmd += ["+sv", "addbot", x, str(i % 2 + 1)]
     print(f"{name}, port {port}. In your AQtion's console: connect 127.0.0.1:{port}. Stop with Ctrl-C", flush=True)
-    return cmd if ids else [*cmd, "+sv", "bots", "10"]
+    if bots and (miss := [f for f in (f"nav/{name}.nav", f"human/{name}.hum") if not (h / "action" / "bots" / f).exists()]):
+        print(f"not in {bots}/maps: {' '.join(miss)}; without them the bots find their own way", flush=True)
+    return cmd if ids else [*cmd, "+sv", "bots", "10"], h

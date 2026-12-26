@@ -181,3 +181,25 @@ def test_files_only_the_older_version_has_are_named(bots):
     assert versions.for_all(bots, "1.0", "2.0") == ["bot_hab_file", "bot_route_dir/beer.bm", "bot_route_dir/mesto.lanep"]
     (bots / "tables/1.0/band.tsv").write_text("shared 2\n" + (bots / "tables/1.0/band.tsv").read_text())
     assert "bot_band_file" in versions.for_all(bots, "1.0", "2.0")
+
+
+def test_host_starts_where_the_game_finds_the_map_files(tmp_path, monkeypatch, capsys):
+    from aqbots import cli
+    from aqbots.test import match
+    bots = tmp_path / "bots"
+    for d, x in (("settings/9.cfg", "bot_persona 2\n"), ("maps/nav/wfall.nav", "n"), ("maps/human/wfall.hum", "h"), ("zones.txt", ""), ("roster.txt", "".join(f"p{i:04d} p{i:04d} {i / 10} 0 0\n" for i in range(12)))):
+        (bots / d).parent.mkdir(parents=True, exist_ok=True)
+        (bots / d).write_text(x)
+    (tmp_path / "lib").write_text("")
+    (tmp_path / "game").mkdir()
+    monkeypatch.setattr(match, "engine_files", lambda e: (tmp_path / "server", tmp_path / "lib"))
+    monkeypatch.setattr("aqbots.test.game.have", lambda g: ["wfall"])
+    seen = {}
+    monkeypatch.setattr("subprocess.run", lambda cmd, **k: seen.update(k, cmd=cmd))
+    monkeypatch.setattr("sys.argv", ["aqbots", "host", "--map", "wfall", "--bots", str(bots), "--version", "9"])
+    monkeypatch.setattr("aqbots.config.load", lambda: dict(out=dict(dir=str(tmp_path / "out")), engine=dict(dir=str(tmp_path), gamedir=str(tmp_path / "game")), data=dict(dir=str(tmp_path)), run=dict(jobs=1)))
+    assert cli.main() == 0
+    assert (seen["cwd"] / "action/bots/nav/wfall.nav").read_text() == "n" and (seen["cwd"] / "action/bots/human/wfall.hum").read_text() == "h"
+    assert "find their own way" not in capsys.readouterr().out
+    (bots / "maps/human/wfall.hum").unlink()
+    assert cli.main() == 0 and "/maps: human/wfall.hum; without" in capsys.readouterr().out
