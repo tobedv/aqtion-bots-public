@@ -33,10 +33,13 @@ def test_a_version_needs_its_files(bots):
 
 
 def test_head_to_head_files_hold_both_versions(bots, tmp_path):
+    for v, x in (("1.0", "0.1"), ("2.0", "0.9")):
+        (bots / "tables" / v / "route" / "urban.gapj").write_text(f"own 0 p0001 {x}\nend\n\n")
     s = versions.merge(bots, "2.0", "1.0", tmp_path / "both")
     t = open(s["bot_band_file"]).read()
     assert "p p0001 band 0.9" in t and "p p0001o band 0.1" in t
     r = open(s["bot_route_dir"] + "/urban2.lanep").read()
+    assert open(s["bot_route_dir"] + "/urban.gapj").read() == "own 0 p0001 0.9\nown 0 p0001o 0.1\nend\n"
     assert "p0001 0.9" in r and "p0001o 0.1" in r
     f = versions.roster_for(bots, ["p0001o", "p0002"], tmp_path / "r.txt")
     assert f.read_text().startswith("p0001o p0001o 0.10") and "p0001o urban2" in open(f"{f}.zones").read()

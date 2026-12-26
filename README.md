@@ -10,7 +10,7 @@ the code 5.6 runs on, and the learning steps, with a small sample to try them on
 ## The first hour
 
 macOS or Linux; the set-up takes about 15 minutes. You need git, [uv](https://docs.astral.sh/uv/), meson, ninja and a C compiler; `bootstrap.sh` says what is missing and how to get it.
-On Ubuntu 24.04: `sudo apt install git curl meson ninja-build build-essential pkg-config zlib1g-dev libcurl4-openssl-dev libjansson-dev uuid-dev libgl-dev`
+On a Mac: `brew install git uv meson ninja pkgconf jansson ossp-uuid`. On Ubuntu 24.04: `sudo apt install git curl meson ninja-build build-essential pkg-config zlib1g-dev libcurl4-openssl-dev libjansson-dev uuid-dev libgl-dev`
 
 **1. Build it and play.**
 

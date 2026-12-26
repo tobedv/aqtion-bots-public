@@ -11,11 +11,13 @@ if [[ ${1:-} == --engine ]]; then
   need meson "$pkg meson"
   need ninja "$pkg $([[ $(uname) == Darwin ]] && echo ninja || echo ninja-build)"
   need cc "$([[ $(uname) == Darwin ]] && echo 'xcode-select --install' || echo "$pkg build-essential")"
-  if [[ $(uname) == Linux ]]; then
-    for x in zlib:zlib1g-dev libcurl:libcurl4-openssl-dev jansson:libjansson-dev uuid:uuid-dev gl:libgl-dev; do
-      pkg-config --exists "${x%%:*}" 2>/dev/null || { echo "missing: library ${x%%:*} -> $pkg pkg-config ${x#*:}"; miss=1; }
-    done
-  fi
+  case $(uname) in
+    Darwin) tool=pkgconf; libs="libcurl: jansson:jansson uuid:ossp-uuid";;
+    *) tool=pkg-config; libs="zlib:zlib1g-dev libcurl:libcurl4-openssl-dev jansson:libjansson-dev uuid:uuid-dev gl:libgl-dev";;
+  esac
+  for x in $libs; do
+    pkg-config --exists "${x%%:*}" 2>/dev/null || { echo "missing: library ${x%%:*} -> $pkg $tool ${x#*:}"; miss=1; }
+  done
 fi
 [[ $miss == 0 ]] || exit 1
 uv sync --project "$here" --quiet

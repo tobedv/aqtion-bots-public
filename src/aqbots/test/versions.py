@@ -71,9 +71,14 @@ def roster_for(bots: Path, ids: list[str], out: Path) -> Path:
     return out
 
 
+def _id(line: str) -> str:
+    """where a player's row has the id: first, after "p", or after "own N" (a jump file)"""
+    p = line.split(None, 3)
+    return p[{"p": 1, "own": 2}.get(p[0], 0)] if len(p) > 2 else p[0] if p else ""
+
+
 def _is_row(line: str, ids: set[str]) -> bool:
-    p = line.split(None, 2)
-    return bool(p) and (p[0] in ids or (p[0] == "p" and len(p) > 1 and p[1] in ids))
+    return _id(line) in ids
 
 
 def _shared(f: Path, ids: set[str]):
@@ -92,7 +97,7 @@ def for_all(bots: Path, old: str, new: str) -> list[str]:
     out += [k for k in files if k not in folders and _shared(Path(a[k]), ids) != _shared(Path(b[k]), ids)]
     out += [k for k in folders if any(_shared(q, ids) != _shared(Path(b[k]) / q.name, ids) for q in Path(a[k]).iterdir() if q.is_file() and (Path(b[k]) / q.name).exists())]
     out += [f"{k}/{q.name}" for k in folders for q in Path(b[k]).iterdir()      # new, and with nothing in it that belongs to one player
-            if q.is_file() and not (Path(a[k]) / q.name).exists() and (b"\0" in (d := q.read_bytes())[:4096] or not any(_is_row(r, ids) for r in d.decode().splitlines()))]
+            if q.is_file() and not (Path(a[k]) / q.name).exists() and (q.suffix == ".gapj" or b"\0" in (d := q.read_bytes())[:4096] or not any(_is_row(r, ids) for r in d.decode().splitlines()))]
     return sorted(out + [f"{k}/{q.name}" for k in folders for q in Path(a[k]).iterdir() if not (Path(b[k]) / q.name).exists()])
 
 
@@ -115,11 +120,13 @@ def merge(bots: Path, new: str, old: str, out: Path) -> dict[str, str]:
             return False
         marked = []
         for r in rows:
-            p = r.split(None, 2)
-            k = p[1] if p[0] == "p" else p[0]
+            k = _id(r)
             marked.append(r.replace(k, k + OLD, 1))
         to.parent.mkdir(parents=True, exist_ok=True)
-        to.write_text("\n".join(x + marked) + "\n")
+        while x and not x[-1].strip():
+            x.pop()
+        end = x[-1:] if x and x[-1].strip() == "end" else []      # a jump file stops being read there
+        to.write_text("\n".join(x[:len(x) - len(end)] + marked + end) + "\n")
         return True
 
     for k, v in a.items():

@@ -12,10 +12,11 @@ from pathlib import Path
 BASE = {
     "deathmatch": 1, "teamplay": 1, "roundtimelimit": 1.5, "timelimit": 0, "maxclients": 16, "dmflags": 8976, "ff_afterround": 1,
     "bot_enable": 1, "bot_countashuman": 1, "bot_navautogen": 1, "bot_humandata": 1, "bot_humangoals": 1, "bot_aim": 1, "bot_debug": 1,
-    "bot_chat": 0, "bot_reportasclient": 0, "ltk_loadbots": 0, "bot_telemetry": 0, "public": 0,
+    "bot_chat": 0, "bot_cleannames": 1, "bot_reportasclient": 0, "ltk_loadbots": 0, "bot_telemetry": 0, "public": 0,
     "sv_mvd_enable": 1, "sv_mvd_suspend_time": 0, "sv_mvd_disconnect_time": 0, "sv_mvd_nomsgs": 0, "sv_mvd_maxsize": 0, "sv_mvd_maxtime": 0,
 }
-WORDS = {"females.txt": "bot", "males.txt": "bot", "other.txt": "bot", "prefix.txt": "a", "postfix.txt": "z", "clans.txt": "bots", "team_names.txt": "bots"}
+NAMES = "Alder Aspen Birch Bramble Cedar Clover Fern Heather Juniper Larch Laurel Linden Maple Nettle Poplar Rowan Sorrel Spruce Thistle Willow".split()      # of plain bots
+WORDS = {"females.txt": NAMES, "males.txt": NAMES, "other.txt": NAMES, "prefix.txt": ["a"], "postfix.txt": ["z"], "clans.txt": ["bots"], "team_names.txt": ["bots"]}
 
 
 def engine_files(engine: Path) -> tuple[Path, Path]:
@@ -48,7 +49,7 @@ def home(root: Path, slot: int, bots: Path | None, lib: Path) -> Path:
         d.mkdir(parents=True)
     shutil.copy2(lib, h / "action" / lib.name)
     for f, w in WORDS.items():
-        (b / f).write_text(w + "\n")
+        (b / f).write_text(("\n".join(w) + "\n") * 200)      # the game draws one line too far now and then: with one line always
     if bots:
         for f in (bots / "maps" / "nav").glob("*.nav"):
             shutil.copy2(f, b / "nav" / f.name)
