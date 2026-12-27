@@ -1729,6 +1729,7 @@ void SpawnEntities (const char *mapname, const char *entities, const char *spawn
 
 //rekkie -- s
 #ifndef NO_BOTS
+	BOTLIB_LadderTopMap();
 	if (bot_enable->value) {
 		double t0 = BOTLIB_LoadClock();
 		BOTLIB_InitNavigation(NULL);

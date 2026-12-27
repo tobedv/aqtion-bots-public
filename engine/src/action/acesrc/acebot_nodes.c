@@ -2390,6 +2390,86 @@ static qboolean ladder_rung_above(int rung)
 	return false;
 }
 
+static qboolean link_air(int type)
+{
+	return type == NODE_JUMP || type == NODE_BOXJUMP || type == NODE_JUMPPAD || type == NODE_STAND_DROP || type == NODE_CROUCH_DROP || type == NODE_UNSAFE_DROP;
+}
+
+// A landing the bot can stand on: floor under it at its height, and a way on that is walked. A wall or a ledge that is only crossed
+// on the way to a drop is none (rooftops 1996): waiting there flies the bot past the roof below.
+static qboolean ladder_top_stand(int land)
+{
+	const vec3_t from = { nodes[land].origin[0], nodes[land].origin[1], nodes[land].origin[2] + 2.f };
+	const vec3_t to = { from[0], from[1], from[2] - 18.f };
+	const trace_t tr = gi.trace((float *)from, tv(-16, -16, -24), tv(16, 16, 32), (float *)to, NULL, MASK_SOLID);
+	if (!tr.startsolid && (tr.fraction == 1.f || tr.plane.normal[2] < 0.7f))
+		return false;
+	qboolean on = false;
+	for (int i = 0; i < nodes[land].num_links; i++)
+	{
+		const int t = nodes[land].links[i].targetNode;
+		if (t < 0 || t >= numnodes || nodes[t].type == NODE_LADDER)
+			continue;
+		if (!link_air(nodes[land].links[i].targetNodeType))
+			return true;
+		on = true;
+	}
+	return !on;
+}
+
+static struct { int frame, start, rung, land; qboolean above, stand; } ladder_wait[MAX_EDICTS];
+int laddertop_bits; // bot_laddertop on this map, 0 on a map that isn't in bot_laddertop_maps
+
+// At every map start. Counted on rooftops and held there; on urban2 it made bots stick beside a ladder's top (sessions rgb, rhc),
+// so it works only on the maps named.
+void BOTLIB_LadderTopMap(void)
+{
+	laddertop_bits = 0;
+	memset(ladder_wait, 0, sizeof(ladder_wait));
+	if (!(int)bot_laddertop->value)
+		return;
+	const size_t len = strlen(level.mapname);
+	for (const char *s = bot_laddertop_maps->string; *s; )
+	{
+		s += strspn(s, " ,");
+		const size_t n = strcspn(s, " ,");
+		if (n && n == len && !Q_strncasecmp(s, level.mapname, n))
+			laddertop_bits = (int)bot_laddertop->value;
+		s += n;
+	}
+	Com_Printf("LADDERTOP %s: %d\n", level.mapname, laddertop_bits);
+}
+
+// bot_laddertop 2: going up, the landing's box is touched in the air over the hole at the top (rooftops 2024->126, 28 u short), and
+// bot_topout presses on over the lip only while the rung is the current node. True = in the air at the top: the route waits, a second
+// at most below the landing's height and a second above it.
+static qboolean ladder_top_wait(edict_t *self)
+{
+	const int cur = self->bot.current_node, next = self->bot.next_node, prev = self->bot.prev_node;
+	if (!(laddertop_bits & 2) || self->groundentity || self->waterlevel > 0 ||
+		cur < 0 || next < 0 || prev < 0 || cur >= numnodes || next >= numnodes || prev >= numnodes ||
+		nodes[cur].type != NODE_LADDER || nodes[next].type == NODE_LADDER || nodes[prev].type != NODE_LADDER ||
+		nodes[prev].origin[2] >= nodes[cur].origin[2] || nodes[next].origin[2] < nodes[cur].origin[2] - 48.f)
+		return false;
+	for (int i = 0; i < nodes[cur].num_links; i++)
+		if (nodes[cur].links[i].targetNode == next && link_air(nodes[cur].links[i].targetNodeType))
+			return false;
+	const int e = (int)(self - g_edicts);
+	const qboolean above = self->s.origin[2] >= nodes[next].origin[2];
+	const qboolean again = level.framenum < ladder_wait[e].frame || level.framenum - ladder_wait[e].frame > 2 || ladder_wait[e].rung != cur || ladder_wait[e].land != next;
+	if (again)
+		ladder_wait[e].stand = ladder_top_stand(next);
+	if (again || (above && !ladder_wait[e].above))
+	{
+		ladder_wait[e].start = level.framenum;
+		ladder_wait[e].above = above;
+	}
+	ladder_wait[e].rung = cur;
+	ladder_wait[e].land = next;
+	ladder_wait[e].frame = level.framenum;
+	return ladder_wait[e].stand && level.framenum - ladder_wait[e].start < HZ;
+}
+
 static void goal_stop(edict_t *self)
 {
 	if (!((int)bot_goalarrive->value & 2))
@@ -2410,7 +2490,7 @@ qboolean BOTLIB_FollowPath(edict_t *self)
 	}
 
 	// Start holding the POI
-	if (nodes[self->bot.next_node].type == NODE_POI && self->bot.node_poi_holding == false && !BOTLIB_IntentOn())
+	if (nodes[self->bot.next_node].type == NODE_POI && self->bot.node_poi_holding == false && !BOTLIB_IntentOn() && !ladder_top_wait(self))
 	{
 		// See if we touched the goal (POI) node
 		float distance = 4;
@@ -2720,7 +2800,7 @@ qboolean BOTLIB_FollowPath(edict_t *self)
 			//vec3_t bmins = { nodes[node].absmin[0] + -(distance), nodes[node].absmin[1] + -(distance), nodes[node].absmin[2] + -(distance) };
 			//vec3_t bmaxs = { nodes[node].absmax[0] + distance, nodes[node].absmax[1] + distance, nodes[node].absmax[2] + distance };
 			//if (BOTLIB_BoxIntersection(self->absmin, self->absmax, bmins, bmaxs))
-			if (dist < 128)
+			if (dist < 128 && !ladder_top_wait(self))
 			{
 				// Reached goal
 				//if (node == self->bot.goal_node)
@@ -2791,6 +2871,8 @@ qboolean BOTLIB_FollowPath(edict_t *self)
 				continue;
 			if (ladder_near || BOTLIB_BoxIntersection(self->absmin, self->absmax, bmins, bmaxs))
 			{
+				if (ladder_top_wait(self))
+					break;
 				// Reached goal
 				if (node == self->bot.goal_node)
 				{

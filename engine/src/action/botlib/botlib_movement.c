@@ -5322,6 +5322,57 @@ static qboolean ladder_bottom_exit(const edict_t* self)
 // bot_topout 1: the last ladder face each bot pressed, for the frames after the hull rises past the brush
 static struct { vec3_t face; int frame; } topout_face[MAX_EDICTS];
 
+// bot_laddertop 1: from here straight up to height z nothing of the map is in the way (players and movers move on)
+static qboolean ladder_open(edict_t* self, const vec3_t from, float z)
+{
+	vec3_t a = { from[0], from[1], from[2] }, up = { from[0], from[1], z };
+	const trace_t tr = gi.trace(a, self->mins, self->maxs, up, self, MASK_PLAYERSOLID);
+	return !tr.startsolid && (tr.fraction == 1.f || (tr.ent && tr.ent != g_edicts));
+}
+
+// The place d u along the ladder, still on it. False: a wall between, or the ladder ends before it
+static qboolean ladder_shift(edict_t* self, const vec3_t face, const vec3_t side, float d, vec3_t out)
+{
+	vec3_t to, press;
+	VectorMA(self->s.origin, d, side, to);
+	const trace_t slid = gi.trace(self->s.origin, self->mins, self->maxs, to, self, MASK_PLAYERSOLID);
+	if (slid.startsolid || slid.fraction < 1.f)
+		return false;
+	VectorCopy(slid.endpos, out);
+	VectorMA(out, 2.f, face, press);
+	const trace_t held = gi.trace(out, self->mins, self->maxs, press, self, MASK_PLAYERSOLID);
+	return held.fraction < 1.f && (held.contents & CONTENTS_LADDER);
+}
+
+// bot_laddertop 1: a slab with a hole at the top. Under the hole the way along the ladder toward the landing ends where the slab
+// begins; beside it the bot goes to the nearest place under the hole. No free place near: along stays (a ladder that needs the
+// move halfway up).
+static void ladder_side(edict_t* self, const vec3_t face, float z, vec3_t along)
+{
+	vec3_t p, side = { -face[1], face[0], 0 };
+	if (z <= self->s.origin[2] + 1.f)
+		return;
+	if (ladder_open(self, self->s.origin, z))
+	{
+		if (!VectorEmpty(along) && ladder_shift(self, face, along, 4.f, p) && !ladder_open(self, p, z))
+			VectorClear(along);
+		return;
+	}
+	if (DotProduct(side, along) < 0)
+		VectorNegate(side, side);
+	for (int d = 1; d <= 40; d++)
+		for (int s = 0; s < 2; s++)
+		{
+			vec3_t way;
+			VectorScale(side, s ? -1.f : 1.f, way);
+			if (ladder_shift(self, face, way, d, p) && ladder_open(self, p, z))
+			{
+				VectorCopy(way, along);
+				return;
+			}
+		}
+}
+
 // bot_climb 2 and 8. pmove grabs a ladder only when a 1 u probe along the flat view hits the brush, and only under
 // 200 u/s of fall. Nothing else sees to either: the look code's tall hull starts inside the floor, so its trace fails
 // on the ground, and when it does run it spins the yaw off the brush, so that the climb flag comes and goes. Runs last
@@ -5446,6 +5497,8 @@ void BOTLIB_ClimbFace(edict_t* self)
 			}
 			else
 				VectorClear(along);
+			if (laddertop_bits & 1)
+				ladder_side(self, face, nodes[land].origin[2], along);
 		}
 		VectorCopy(along, to_node);
 	}

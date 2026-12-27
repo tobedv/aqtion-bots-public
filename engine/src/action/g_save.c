@@ -811,6 +811,8 @@ void InitGame( void )
 	bot_linklog = gi.cvar("bot_linklog", "0", 0);
 	bot_linklog_node = gi.cvar("bot_linklog_node", "-1", 0);
 	bot_ladderhold = gi.cvar("bot_ladderhold", "3", 0); // 3 = golden-6 (#291, #301). 1 = golden-5 (#152 only), 0 = off (#152, #292)
+	bot_laddertop = gi.cvar("bot_laddertop", "0", 0);
+	bot_laddertop_maps = gi.cvar("bot_laddertop_maps", "", 0);
 	bot_topout = gi.cvar("bot_topout", "3", 0); // 3 = golden-5 (#284, #289). 0 = off (#122, #283)
 	bot_pistolswitch = gi.cvar("bot_pistolswitch", "1", 0); // 1 = golden-8 (#313, #318): reload unless the reload would clearly lose (#308). 0 = off (golden-7)
 	bot_snreload = gi.cvar("bot_snreload", "2", 0); // 2 = golden-10 (#323, #336): no SSG top-up near a fight (#309). 0 = off (golden-9); 3 = top-ups as people make them (maintenance.md): up to 4 rounds left, the quiet before it growing with the rounds left (1 s without an enemy in view for 1 round, 5 s for 4), out of the last enemy's line, not while leg-damaged or bleeding (the bandage comes first), and not again before the rifle has fired
