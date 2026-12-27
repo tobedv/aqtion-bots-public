@@ -1054,6 +1054,22 @@ static void BOTLIB_WaterMarkBad(bot_aim_state_t *a)
 	a->water_bad_until[slot] = level.framenum + (int)(15 * HZ);
 }
 
+// bot_water 4: a point more than 24 u against the current; a swimmer's best input only holds it in place there
+static qboolean wu_side[MAX_EDICTS];	// the exit was picked for lying to the side or downstream
+static qboolean BOTLIB_WaterUpstream(edict_t *self, const vec3_t pos)
+{
+	const int pc = self->watertype;	// as pmove reads it, at the feet
+	const float dx = pos[0] - self->s.origin[0], dy = pos[1] - self->s.origin[1];
+	float along = 0;
+	if (!(pc & MASK_WATER))
+		return false;
+	if (pc & CONTENTS_CURRENT_0) along += dx;
+	if (pc & CONTENTS_CURRENT_90) along += dy;
+	if (pc & CONTENTS_CURRENT_180) along -= dx;
+	if (pc & CONTENTS_CURRENT_270) along -= dy;
+	return along < -24.0f;
+}
+
 #define WATER_CAND_MAX 24
 
 // Pick a bank point. Order: shore nodes the graph links out of the water (the
@@ -1107,12 +1123,14 @@ static qboolean BOTLIB_WaterPick(edict_t *self)
 	float dist, yaw = 0;
 	const char *kind = NULL;
 	int node = INVALID;
+	int side = (BOTLIB_WaterBits() & 4) != 0;
+again:
 	for (int c = 0; c < ncand && !kind; c++)
 	{
 		vec3_t to;
 		VectorSubtract(nodes[cand[c]].origin, self->s.origin, to);
 		yaw = RAD2DEG(atan2f(to[1], to[0]));
-		if (BOTLIB_WaterBankProbe(self, yaw, zs, swim, &dist) && !BOTLIB_WaterBadSpot(a, swim))
+		if (BOTLIB_WaterBankProbe(self, yaw, zs, swim, &dist) && !BOTLIB_WaterBadSpot(a, swim) && !(side && BOTLIB_WaterUpstream(self, swim)))
 		{
 			kind = cand_rank[c] == 0 ? "linked node" : cand_rank[c] == 1 ? "next node" : "land node";
 			node = cand[c];
@@ -1125,12 +1143,19 @@ static qboolean BOTLIB_WaterPick(edict_t *self)
 		{
 			vec3_t s2;
 			float d2, y2 = k * 22.5f;
-			if (BOTLIB_WaterBankProbe(self, y2, zs, s2, &d2) && d2 < best && !BOTLIB_WaterBadSpot(a, s2))
+			if (BOTLIB_WaterBankProbe(self, y2, zs, s2, &d2) && d2 < best && !BOTLIB_WaterBadSpot(a, s2) && !(side && BOTLIB_WaterUpstream(self, s2)))
 			{
 				best = d2; yaw = y2; VectorCopy(s2, swim); kind = "bank face";
 			}
 		}
 	}
+
+	if (!kind && side)
+	{
+		side = 0;	// no such bank: any, as without the bit
+		goto again;
+	}
+	wu_side[self - g_edicts] = kind && side;
 
 	a->water_blind = false;
 	a->water_exit_next = level.framenum + (int)(5 * HZ);
@@ -1193,6 +1218,8 @@ static float BOTLIB_WaterTurn(float cur, float want, float maxstep)
 //      respawned them (16 of the 27 suicides in the v5.0 and v5.1 arms' 1,000 matches).
 //  2 = a bot the escape walked out at the near shore whose path's next node is in the water again: that link costs 8x for
 //      every bot and the bot plans again from the shore (BOTLIB_WaterShoreLoop)
+//  4 = in a current only exits to the side or downstream are picked, while there are any. Campsite's channel: 68 of 73
+//      stuck swimmers had picked one upstream and swam on the spot until it timed out
 // ---------------------------------------------------------------------------
 static cvar_t *bot_water;
 static int wu_until[MAX_EDICTS], wu_still[MAX_EDICTS];
@@ -1423,6 +1450,10 @@ void BOTLIB_WaterEscape(edict_t *self)
 		}
 		return;
 	}
+
+	// bot_water 4: the current carried the bot past its exit, the bank goes on beside it
+	if (a->water_exit_valid && wu_side[self - g_edicts] && BOTLIB_WaterUpstream(self, a->water_swim_pos))
+		a->water_exit_valid = false;
 
 	if ((!a->water_exit_valid && !a->water_blind) || level.framenum >= a->water_exit_next)
 	{
@@ -3379,6 +3410,8 @@ static const char *fall_guard(edict_t *self, usercmd_t *ucmd, int *dmg_out)
 		return lights_camera_action >= self->client->uvTime ? "skip-state-lca" : "skip-state-shield";
 	fight_ledge(self, ucmd);
 	const qboolean launched = hit_launched(self);
+	if (BOTLIB_ClimbStillLands(self, launched))
+		return "skip-climb";
 	const qboolean node_ok = b->current_node != INVALID && b->next_node != INVALID && b->current_node < numnodes && b->next_node < numnodes;
 	// bot_lipguard 1: standing on a ladder brush, off the rungs and off a ladder path (wizs's beam 1773-1784 is a 16 u ladder-content
 	// bridge; the tall probe sees it under the feet on every frame) is a floor walk, not a climb
@@ -3621,6 +3654,8 @@ void BOTLIB_FallGuard(edict_t *self, usercmd_t *ucmd)
 	// bot_subcmd 131072: the guard stopped, braked or steered this frame's move (anything but a safe or skipped verdict)
 	guard_acted_frame[self - g_edicts] = (strncmp(why, "safe", 4) && strncmp(why, "skip", 4) && strcmp(why, "off") && strcmp(why, "air-kept") &&
 		strcmp(why, "drop-link-ok") && strcmp(why, "hit-air-kept")) ? level.framenum : -1;
+	if (guard_acted_frame[self - g_edicts] == level.framenum)
+		BOTLIB_ClimbOff(self);
 	if (bot_debug->value)
 	{
 		guard_note_t *g = &guard_note[self - g_edicts];

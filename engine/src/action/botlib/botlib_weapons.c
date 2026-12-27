@@ -340,7 +340,7 @@ static void BOTLIB_OA_Dry(edict_t* self, int primary, qboolean has_clips)
 		}
 		else
 		{
-			edict_t *w = (self->bot.aim.oa_pickup_next <= level.framenum) ? BOTLIB_OA_FindWeapon(self, primary) : NULL;
+			edict_t *w = (self->bot.aim.oa_pickup_next <= level.framenum && !BOTLIB_LootOn(self)) ? BOTLIB_OA_FindWeapon(self, primary) : NULL;
 			if (w)
 			{
 				ns = BOTLIB_OA_PICKUP;
@@ -390,6 +390,16 @@ static qboolean BOTLIB_ChooseWeaponPrimary(edict_t* self)
 		for (int i = 0; i < 5 && !primary; i++)
 			if (self->client->inventory[ITEM_INDEX(FindItemByNum(primaries[i]))])
 				primary = primaries[i];
+
+	// bot_loot 4: with two guns the one with rounds, whichever was chosen at the start
+	if (primary && BOTLIB_LootOn(self) && BOTLIB_CheckWeaponLoadedAmmo(self, primary) <= 0 &&
+		!(FindItemByNum(primary)->ammo && self->client->inventory[ITEM_INDEX(FindItem(FindItemByNum(primary)->ammo))] > 0))
+		for (int i = 0; i < 5; i++)
+			if (BOTLIB_OA_Usable(self, primaries[i]))
+			{
+				primary = primaries[i];
+				break;
+			}
 
 	if (self->client->weaponstate == WEAPON_DROPPING || self->client->weaponstate == WEAPON_BUSY || self->client->weaponstate == WEAPON_RELOADING)
 		return true;

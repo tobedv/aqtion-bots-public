@@ -4396,12 +4396,99 @@ void BOTLIB_UplinksRepair(void)
 	Com_Printf("%s INFO: %s: %d tops (%d without node), %d base nodes tried, %d no landing, %d uplinks added; %u ms\n", __func__, level.mapname, tops, no_node, tried, failed, added, hum_ms() - t0);
 }
 
+// bot_dclimb 32: "cut x y z X Y Z" after a "spot" group of climbs: a straight jump link bots fail at gives way to people's climbs
+// there. Kept until the nav hull check has run, then taken out only if the way still goes from the one node to the other (it can be
+// the only way up), and never the link of a climb or up-link.
+#define CUT_MAX 32
+static int cut_num, cut_link[CUT_MAX][2];	// kept for the whole map: the ways up BOTLIB_ClimbLastWay looks after
+
+static void climb_cut(const char *args)
+{
+	vec3_t end[2];
+	int n[2] = { INVALID, INVALID };
+	if (cut_num >= CUT_MAX || sscanf(args, "%f %f %f %f %f %f", &end[0][0], &end[0][1], &end[0][2], &end[1][0], &end[1][1], &end[1][2]) < 6)
+		return;
+	for (int e = 0; e < 2; e++)
+	{
+		float best = 8.f;
+		for (int i = 0; i < numnodes; i++)
+			if (nodes[i].inuse && Distance(nodes[i].origin, end[e]) < best)
+			{
+				best = Distance(nodes[i].origin, end[e]);
+				n[e] = i;
+			}
+	}
+	if (n[0] == INVALID || n[1] == INVALID)
+		return;
+	cut_link[cut_num][0] = n[0];
+	cut_link[cut_num++][1] = n[1];
+}
+
+// A way over the graph from one node to another without the link a->b; a link priced out of every route is no way
+static qboolean climb_way(int from, int to, int no_a, int no_b)
+{
+	static qboolean seen[MAX_PNODES];
+	static int queue[MAX_PNODES];
+	int head = 0, tail = 0;
+	memset(seen, 0, sizeof(seen));
+	seen[from] = true;
+	queue[tail++] = from;
+	while (head < tail)
+	{
+		const int a = queue[head++];
+		for (int l = 0; l < nodes[a].num_links; l++)
+		{
+			const int b = nodes[a].links[l].targetNode;
+			if (b < 0 || b >= numnodes || seen[b] || !nodes[b].inuse || (a == no_a && b == no_b) ||
+				nodes[a].links[l].targetNodeType == NODE_POI_LOOKAT || nodes[a].links[l].cost >= NAV_INFINITE)
+				continue;
+			if (b == to)
+				return true;
+			seen[b] = true;
+			queue[tail++] = b;
+		}
+	}
+	return false;
+}
+
+void BOTLIB_ClimbCuts(void)
+{
+	for (int c = 0; c < cut_num; c++)
+	{
+		const int from = cut_link[c][0], to = cut_link[c][1];
+		qboolean kept = false;
+		for (int i = 0; i < upl_num; i++)
+			kept |= upl_from[i] == from && upl_to[i] == to;
+		if (kept)
+			continue;
+		for (int l = 0; l < nodes[from].num_links; l++)
+			if (nodes[from].links[l].targetNode == to && nodes[from].links[l].targetNodeType == NODE_JUMP)
+			{
+				const qboolean way = climb_way(from, to, from, to);
+				if (way)
+					hum_remove_link(from, l);
+				Com_Printf("%s INFO: %s: link %d->%d %s\n", __func__, level.mapname, from, to, way ? "gives way to the climbs beside it" : "stays, it is the only way");
+				break;
+			}
+	}
+}
+
+// Would pricing out the climb from->to leave a place whose straight link was cut without a way up? A shaky climb is better than none.
+qboolean BOTLIB_ClimbLastWay(int from, int to)
+{
+	for (int c = 0; c < cut_num; c++)
+		if (!climb_way(cut_link[c][0], cut_link[c][1], from, to) && climb_way(cut_link[c][0], cut_link[c][1], INVALID, INVALID))
+			return true;
+	return false;
+}
+
 // bot_dclimb 1 (v93climb): people's double-jump climbs into the high places bots never enter, from <bot_dclimb_dir>/<map>.climbs
 // ("tx ty tz yaw lx ly lz n": take-off, approach heading, landing on the top, uses; mined from 10 Hz frames). For each, the take-off
 // along people's approach line from which the reactive re-jump lands on the top (BOTLIB_ClimbSearch), a NODE_JUMP link from the node
 // level with it to the node at the landing, and the climb kept for the up-link replay, which re-jumps on the bot's own ground contacts.
 void BOTLIB_ClimbsRepair(void)
 {
+	cut_num = 0;
 	cvar_t *cv = gi.cvar("bot_dclimb", "0", 0), *cd = gi.cvar("bot_dclimb_dir", "", 0);
 	if (!((int)cv->value & 1) || !numnodes || !cd->string[0])
 		return;
@@ -4421,12 +4508,30 @@ void BOTLIB_ClimbsRepair(void)
 	unsigned t0 = hum_ms();
 	int climbs = 0, no_top = 0, no_land = 0, no_base = 0, added = 0;
 	qboolean loose = false;	// a line "loose": the file's next climbs may take bot_dclimb 16's check
+	int spot = 0;	// bot_dclimb 32: climbs added before the last line "spot"
+	int bits = cv->value;	// a line "old": this map stays as without bot_dclimb 32
 	while (fgets(line, sizeof(line), f) && upl_num < UPL_MAX)
 	{
 		float to[3], yaw, land[3], cnt = 0;
 		if (!strncmp(line, "loose", 5))
 		{
 			loose = true;
+			continue;
+		}
+		if (!strncmp(line, "old", 3))
+		{
+			bits &= ~32;
+			continue;
+		}
+		if (!strncmp(line, "spot", 4))
+		{
+			spot = added;
+			continue;
+		}
+		if (!strncmp(line, "cut ", 4))
+		{
+			if ((bits & (32 | 4)) == (32 | 4) && added > spot)
+				climb_cut(line + 4);
 			continue;
 		}
 		if (line[0] == '#' || sscanf(line, "%f %f %f %f %f %f %f %f", &to[0], &to[1], &to[2], &yaw, &land[0], &land[1], &land[2], &cnt) < 7)
@@ -4455,7 +4560,8 @@ void BOTLIB_ClimbsRepair(void)
 		}
 		vec3_t s;
 		float syaw;
-		if (!BOTLIB_ClimbSearch(to, yaw, land, loose, s, &syaw))
+		int start_kind;
+		if (!BOTLIB_ClimbSearch(to, yaw, land, loose, bits, s, &syaw, &start_kind))
 		{
 			no_land++;
 			Com_Printf("%s INFO: %s: climb (%.0f %.0f %.0f) yaw %.0f -> top %d: no landing\n", __func__, level.mapname, to[0], to[1], to[2], yaw, top);
@@ -4486,7 +4592,7 @@ void BOTLIB_ClimbsRepair(void)
 			continue;
 		}
 		// the replay first (it needs a free run-up behind the take-off), then the link
-		if (!BOTLIB_ClimbStore(base, top, s, syaw, land))
+		if (!BOTLIB_ClimbStore(base, top, s, syaw, land, start_kind))
 		{
 			no_land++;
 			Com_Printf("%s INFO: %s: climb (%.0f %.0f %.0f) yaw %.0f -> top %d: no run-up\n", __func__, level.mapname, s[0], s[1], s[2], syaw, top);
@@ -4506,8 +4612,8 @@ void BOTLIB_ClimbsRepair(void)
 		VectorCopy(s, upl_takeoff[upl_num]);
 		upl_num++;
 		added++;
-		Com_Printf("%s INFO: %s: added climb %d->%d from take-off (%.0f %.0f %.0f) yaw %.0f (people (%.0f %.0f %.0f) yaw %.0f), dz %.0f, x%.0f\n", __func__, level.mapname,
-			base, top, s[0], s[1], s[2], syaw, to[0], to[1], to[2], yaw, nodes[top].origin[2] - s[2], cnt);
+		Com_Printf("%s INFO: %s: added climb %d->%d from take-off (%.0f %.0f %.0f) yaw %.0f (people (%.0f %.0f %.0f) yaw %.0f), dz %.0f, x%.0f%s\n", __func__, level.mapname,
+			base, top, s[0], s[1], s[2], syaw, to[0], to[1], to[2], yaw, nodes[top].origin[2] - s[2], cnt, start_kind == 0 ? "" : start_kind == 1 ? ", with the lift" : ", without the lift");
 	}
 	fclose(f);
 	if (added)

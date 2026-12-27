@@ -305,9 +305,11 @@ void BOTLIB_UplinksRepair(void);											// bot_uplinks: add jump up-links to 
 qboolean BOTLIB_UplinkIs(int from, int to);									// Link was added by BOTLIB_UplinksRepair
 qboolean BOTLIB_UplinkTakeoff(int from, int to, vec3_t out, int *variant);			// bot_uplinks: simulated human take-off point and variant of an added up-link
 void BOTLIB_UplinkReplayStore(int from, int to, const vec3_t start, const vec3_t target, int variant);	// Load time: keep the sim's per-frame usercmds of an up-link
-qboolean BOTLIB_ClimbSearch(const vec3_t takeoff, float yaw, const vec3_t land, qboolean loose, vec3_t s_out, float *yaw_out);	// bot_dclimb: take-off on people's approach line from which the re-jump climb lands
-qboolean BOTLIB_ClimbStore(int from, int to, const vec3_t start, float yaw, const vec3_t land);	// bot_dclimb: keep the climb for the (reactive) replay
+qboolean BOTLIB_ClimbSearch(const vec3_t takeoff, float yaw, const vec3_t land, qboolean loose, int bits, vec3_t s_out, float *yaw_out, int *start_out);	// bot_dclimb: take-off on people's approach line from which the re-jump climb lands
+qboolean BOTLIB_ClimbStore(int from, int to, const vec3_t start, float yaw, const vec3_t land, int start_kind);	// bot_dclimb: keep the climb for the (reactive) replay
 void BOTLIB_ClimbDebug(const vec3_t takeoff, float yaw, const vec3_t land);	// bot_dclimb 2: print the sim frames of a climb
+void BOTLIB_ClimbOff(edict_t *self);	// bot_dclimb 32: the fall guard acted, the climb is over
+qboolean BOTLIB_ClimbStillLands(edict_t *self, qboolean launched);	// bot_dclimb 32: flying a climb whose rest still lands (the fall guard stays out)
 int BOTLIB_ClimbSubsteps(void);	// bot_dclimb 4: commands a frame during a climb (4, else 1)
 void BOTLIB_ClimbView(edict_t *self, usercmd_t *cmd, float prior);
 qboolean BOTLIB_ClimbThink(edict_t *self, usercmd_t *ucmd);
@@ -332,6 +334,8 @@ qboolean BOTLIB_StepLink(int a, int b);
 qboolean BOTLIB_SubGroundFrame(const pmove_state_t *s, const usercmd_t *c);	// bot_dclimb 4: runs a climb frame as sub-step ClientThinks (true = done)
 qboolean BOTLIB_ClimbIs(int from, int to);	// bot_dclimb: the link is a climb with a replay (botlib_human.c)
 qboolean BOTLIB_ClimbNotForTeam(const edict_t *ent, int from, int to);	// bot_dclimb_team: the climb is the other team's (tests)
+qboolean BOTLIB_ClimbLastWay(int from, int to);	// bot_dclimb 32: without this climb a place whose straight link was cut has no way up
+void BOTLIB_ClimbCuts(void);
 void BOTLIB_ClimbsRepair(void);	// bot_dclimb 1: links up people's double-jump climbs from <bot_dclimb_dir>/<map>.climbs (after the up-links)
 void BOTLIB_UplinkReplayReset(void);
 qboolean BOTLIB_UplinkReplayActive(edict_t* self);
@@ -378,6 +382,7 @@ qboolean BOTLIB_ModelDrives(void);	// bot_model 1: the model plays; 2 is the sha
 const char *BOTLIB_ModelLaneState(const edict_t *self);			// bot_linger 1: on / end<why> / none / lift, NULL when off
 void BOTLIB_ModelMoveTag(const edict_t *self, char *buf, size_t size);	// bot_lanes/bot_snpos state for STUCK and BOTFALL lines, "" when both are off
 void BOTLIB_ModelRouteStart(void);
+void BOTLIB_ModelLaneFollow(edict_t *self, const vec3_t from);	// jump file "follow": landed before the go, away from its lane
 void BOTLIB_ModelRouteMark(qboolean routed);
 void BOTLIB_ModelGoalMark(void);
 qboolean BOTLIB_ModelOnward(edict_t* self, vec3_t pos);	// Where the model last said it goes after this zone
@@ -865,7 +870,7 @@ void BOTLIB_SetAllNodeNormals(void);
 // botlib_spawn.c
 // ===========================================================================
 qboolean BOTLIB_SaveBotsFromPreviousMap(void);
-qboolean BOTLIB_AddBotsFromPreviousMap(float percent);
+qboolean BOTLIB_AddBotsFromPreviousMap(float percent, int saved);
 void BOTLIB_RandomizeTeamNames(edict_t* bot); // Randomize team names in teamplay
 void BOTLIB_RandomizeTeamSkins(edict_t* bot); // Randomize team skins in teamplay
 int BOTLIB_RandomSkin(edict_t* bot, char* skin, int force_gender); // Pick a random skin and return the skin's gender
@@ -933,6 +938,14 @@ int BOTLIB_EmptyLow(edict_t *self, int primary, int rounds, float dist, qboolean
 qboolean BOTLIB_EmptyAway(edict_t *self);	// the rifle in hand is about to be put away
 qboolean BOTLIB_EmptyHand(const edict_t *self);	// the hand is as quick as a player's
 void BOTLIB_EmptyCmd(edict_t *self, usercmd_t *ucmd);
+
+// bot_loot: a dead player's gun in passing
+void BOTLIB_LootThink(edict_t *self);
+qboolean BOTLIB_LootOn(const edict_t *self);		// bit 4: it goes for guns
+qboolean BOTLIB_LootGoing(const edict_t *self);
+qboolean BOTLIB_LootRoute(edict_t *self);			// after the directors: true = its route is the gun's
+qboolean BOTLIB_LootExec(edict_t *self);			// in the arbiter: true = the move is the gun's
+qboolean BOTLIB_IntentGoto(edict_t *self, int node);	// the usual route search, drops that hurt last
 qboolean BOTLIB_NadeBar(const edict_t *self, int item_num);	// a bot never takes a grenade in hand by any other code
 qboolean BOTLIB_NadeHands(const edict_t *self);				// the habit has the hands: no weapon change, reload or bandage
 int BOTLIB_NadeItem(edict_t *self, int item);

@@ -90,6 +90,7 @@ static float BOTLIB_SKILL_Squeeze(float skill, float lo, float hi)
 #define MAX_PERSONAS 64
 static bot_persona_t personas[MAX_PERSONAS];
 static int num_personas = 0;
+static byte persona_team[MAX_PERSONAS];	// the team sv addbot put each persona on, 0 = none
 static char personas_loaded_from[MAX_OSPATH];
 int bot_persona_joining = 0;
 int bot_skill_joining_team = 0;
@@ -107,6 +108,7 @@ static void BOTLIB_PERSONA_Load(void)
 	if (num_personas > 0 && strcmp(path, personas_loaded_from) == 0)
 		return;
 	num_personas = 0;
+	memset(persona_team, 0, sizeof(persona_team));
 	Q_strlcpy(personas_loaded_from, path, sizeof(personas_loaded_from));
 	FILE* f = fopen(path, "r");
 	if (!f) {
@@ -251,6 +253,12 @@ const bot_persona_t* BOTLIB_PERSONA_Next(int team, int* persona)
 			unplayed++;
 	}
 	mu /= num_personas;
+	// bot_teamfill: the teams were picked, so a place goes to a bot picked for that team while one is out
+	qboolean own = false;
+	if (teamplay->value && bot_teamfill->value > 0 && team > 0)
+		for (int i = 0; i < num_personas; i++)
+			if (persona_team[i] == team && !BOTLIB_PERSONA_InGame(i + 1))
+				own = true;
 	for (int i = 1; i <= game.maxclients; i++) {
 		const edict_t* e = &g_edicts[i];
 		const bot_persona_t* p = e->inuse && e->is_bot && e->client ? BOTLIB_PERSONA_Get(e->bot.skill.persona) : NULL;
@@ -263,6 +271,8 @@ const bot_persona_t* BOTLIB_PERSONA_Next(int team, int* persona)
 	for (int i = 0; i < num_personas; i++) {
 		dev[i] = -1;
 		if (unplayed && BOTLIB_PERSONA_InGame(i + 1))
+			continue;
+		if (own && persona_team[i] != team)
 			continue;
 		dev[i] = (teamplay->value && team > 0) ? fabsf(sum + personas[i].skill - (n + 1) * mu) : 0;
 		if (dev[i] < best)
@@ -299,6 +309,7 @@ void BOTLIB_PERSONA_Add(const char* key, int team)
 		bot_persona_joining = 0;
 		return;
 	}
+	persona_team[persona - 1] = team;
 	// keep the bot count managers from removing the extra bot
 	if (teamplay->value && !bot_connections.auto_balance_bots) {
 		if (team == TEAM1) bot_connections.desire_team1++;

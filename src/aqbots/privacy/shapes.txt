@@ -1,12 +1,17 @@
 .cdx	drop n*20
 .cdxa	appr n+
+.climbs	cut n*6
 .climbs	loose
 .climbs	n*8
+.climbs	old
+.climbs	spot
 .gapj	cost n*5
 .gapj	cut n*4
 .gapj	end
 .gapj	hold
 .gapj	hold n*4
+.gapj	hold n*6
+.gapj	keep
 .gapj	ladder n
 .gapj	n*17
 .gapj	out n
@@ -29,6 +34,7 @@
 .hgt	go n*5
 .hgt	high n
 .hgt	keep n*5
+.hgt	last n
 .hgt	lift n*5
 .hgt	move n*5
 .hum	E n*7
@@ -130,6 +136,7 @@ lp-n1.txt	wp n
 lp-n1.txt	wp1 n
 lp-n1.txt	wy n
 lp-n1.txt	ytab n
+loot.tsv	ID n
 ltail-k2m19.tsv	ID n*2
 mover-1.tsv	lat n*12
 mover-1.tsv	mover n*5
@@ -163,6 +170,7 @@ pers-k20.tsv	ID trail n*20
 persona.tsv	ID n*4
 place-g8.tsv	ID MAP n:n+
 react-persona.tsv	ID n*2
+rifar.tsv	ID n
 roster.txt	ID*2 n*17
 vhead-2.tsv	lat n*15
 vhead-2.tsv	mq0 n*135

@@ -36,6 +36,25 @@ What `--bots` takes. Only the first two are needed; whatever a settings file nam
 | `maps/nav/MAP.nav` | places to walk and the links between them; without one the game makes it at the start |
 | `maps/human/MAP.hum`, `.tac`, `.sight` | where people run, stand and die; what can be seen from where |
 | `maps/model/MAP.bm`, `.snz`, `.lanes` | the map's network, its sniper places, its opening lanes (`bot_model_dir @maps/model`) |
+| `tables/VERSION/gapj/MAP.gapj` | jumps over gaps, and links to shut (`bot_gapj_dir @tables/VERSION/gapj`), see below |
+| `tables/common/climbs/MAP.climbs` | double jumps up to high places (`bot_dclimb_dir @tables/common/climbs`), see below |
+
+Jump files hold the jumps over gaps that people make on a map (`bot_gapj`, `bot_gapj_dir`). A file may also have no jump and only lines `shut`: each takes out the links between two points that bots fail at.
+The word `keep` leaves all other links of the map alone; without it (and with 512 in `bot_gapj`) a jump file
+also closes the map's own links over deadly holes and checks a bot's moves near them.
+
+Climb files hold the double jumps people use to get up high, a row each. `bot_dclimb` 61 reads them; its bit 32 plans and checks a climb with the jump the bot really makes, and ends it when the bot is hit.
+Four words can stand on a line of their own:
+- `loose`: the rows below it may use a looser check of the take-off.
+- `old`: this map stays on the check without bit 32.
+- `spot`: a group of climbs around one place starts here.
+- `cut x y z X Y Z`, after such a group: takes out the straight jump between these two points, which bots fail at, if a climb of the group works and another way up remains.
+
+Two tables that no step here makes yet, a row a player with an id and one number, where 1 is like everybody:
+- `loot.tsv` (`bot_loot`, `bot_loot_file`): how often a player goes for a dead player's gun, against everybody in the same spot.
+- `rifar.tsv` (`bot_rifar`, `bot_rifar_file`): how quickly a player fires the sniper rifle at long range. Above 1 is quicker: the bot fires with its aim further off the enemy. It grows in from 600 units, is
+  whole at 800 and does nothing nearer. Measured: how often the first shot comes within half a second of the view coming within 5 degrees of an enemy 600 to 4,000 units away, against everybody
+  else on the same map, at the same distance and starting angle. A player needs 20 such moments for a row, and few moments draw it towards 1.
 
 ## How names are kept out: `aqbots check FOLDER`
 

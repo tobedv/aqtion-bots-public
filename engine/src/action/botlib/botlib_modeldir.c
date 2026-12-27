@@ -3762,6 +3762,49 @@ static void cdx_back(slot_t *sl, int frame)
 	lgs.cdx_back++;
 }
 
+// Jump file word "follow": a listed jump before the go, from "from" to where the bot stands, led away from its lane. It takes the lane of
+// its spot that leads on from here best, if that one is nearer than it was from the take-off. A rifle carrier keeps its vantage lane
+#define FOLLOW_WP 5		// two seconds after ACTION: where a lane leads
+void BOTLIB_ModelLaneFollow(edict_t *self, const vec3_t from)
+{
+	const int i = (int)(self - g_edicts) - 1;
+	if (i < 0 || i >= MAX_BOTS || slots[i].lane_round != round_id || slots[i].leg_on || lane_rifle(self))
+		return;
+	slot_t *sl = &slots[i];
+	const int spot = sl->lane_spot, own = sl->lane_id;
+	int best = -1;
+	float bd = 1e30f;
+	for (int l = 0; l < lanes_tab.n_lanes[spot]; l++)
+	{
+		const int np = lanes_tab.n_pts[spot][l];
+		const float *e = lanes_tab.pt[spot][l][np > FOLLOW_WP ? FOLLOW_WP : np - 1];
+		const float d = Distance(self->s.origin, e), was = Distance(from, e);
+		if (l == own && d <= was)
+			return;
+		if (d < was && d < bd && lanes_tab.share[spot][l] > 0.f && ((lanes_bits() & 64) == 0 || lanes_tab.sn[spot][l] < LANE_SN_MAX))
+		{
+			bd = d;
+			best = l;
+		}
+	}
+	if (best < 0)
+		return;
+	if (bot_debug->value)
+		gi.dprintf("GAPJ follow bot %d lane %d.%d -> %d at %.0f %.0f %.0f lca %d\n", (int)(self - g_edicts), spot, own, best, self->s.origin[0], self->s.origin[1], self->s.origin[2], lights_camera_action);
+	const int np = lanes_tab.n_pts[spot][best], k = (int)ceilf(3.5f - 0.1f * (float)(lights_camera_action - 3));
+	sl->lane_on = true;
+	sl->lane_id = best;
+	sl->lane_wp = k < 0 ? 0 : k > np - 1 ? np - 1 : k;
+	sl->lane_skips = sl->lane_nopath = 0;
+	sl->lane_last_hard = -1;
+	sl->lane_best = 1e30f;
+	sl->lane_gain_frame = -1;
+	sl->lane_route = true;
+	sl->lane_routed = -1;
+	sl->lane_reroute = sl->leg_head = false;
+	sl->lane_end_frame = -1;
+}
+
 // bit 2097152: a .cdx leg in the air on people's approach (a step or a hop on the way, not below the floor of the stretch it runs: the
 // lower of the via points before and after it, 48 u under), not yet off the edge
 static qboolean appr_on_way(const edict_t *self, const slot_t *sl)

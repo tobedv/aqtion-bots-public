@@ -73,6 +73,7 @@ ktail-k2m12.tsv
 l
 ladder
 lane
+last
 lat
 leave
 leavel
@@ -82,6 +83,7 @@ lift
 lk-k30.tsv
 look
 loose
+loot.tsv
 lp-n1.txt
 ltail-k2m19.tsv
 map
@@ -91,6 +93,7 @@ mover
 mover-1.tsv
 mq0
 n
+old
 one
 out
 own
@@ -108,6 +111,7 @@ qy
 react-persona.tsv
 reload
 repeek
+rifar.tsv
 rim
 rlleft0
 rlleft1

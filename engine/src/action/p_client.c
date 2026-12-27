@@ -3904,6 +3904,7 @@ qboolean ClientConnect(edict_t * ent, char *userinfo)
 	if (IS_BOT(ent))
 		is_bot = true;
 	#endif
+	ent->client->pers.joining = !is_bot;
 
 	if (!is_bot && use_ghosts->value == 2) {
 		if (Ghost_Exist(ent)) {
@@ -4011,6 +4012,7 @@ void ClientDisconnect(edict_t * ent)
 	ent->classname = "disconnected";
 	ent->svflags = SVF_NOCLIENT;
 	ent->client->pers.connected = false;
+	ent->client->pers.joining = false;
 
 	teams_changed = true;
 

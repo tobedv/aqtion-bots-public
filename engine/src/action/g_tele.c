@@ -23,7 +23,7 @@
 #define TELE_SOUND_LAG		1	// sounds reach the MVD in the datagram, one frame after the game frame
 #define TELE_FIELDS			9
 
-static cvar_t *bot_telemetry, *bot_telemetry_file;
+static cvar_t *bot_telemetry, *bot_telemetry_file, *bot_telemetry_next;
 
 static struct
 {
@@ -119,6 +119,7 @@ void TELE_Init(void)
 {
 	bot_telemetry = gi.cvar("bot_telemetry", "0", 0);
 	bot_telemetry_file = gi.cvar("bot_telemetry_file", "", 0);
+	bot_telemetry_next = gi.cvar("bot_telemetry_next", "", 0);
 }
 
 void TELE_Shutdown(void)
@@ -209,6 +210,12 @@ void TELE_LevelStart(void)
 	tele.lights_f = tele.action_f = -1;
 	memset(tele.input_msec, 0, sizeof(tele.input_msec));
 	tele_forget();
+	// bot_telemetry_next: the file from the next map on, taken once
+	if (*bot_telemetry_next->string)
+	{
+		gi.cvar_set("bot_telemetry_file", bot_telemetry_next->string);
+		gi.cvar_set("bot_telemetry_next", "");
+	}
 	if (!tele_on())
 		return;
 	tele_row("map", -1, -1, "", level.mapname, va("%d", game.framediv), 0, 0);

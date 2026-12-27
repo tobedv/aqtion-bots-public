@@ -442,6 +442,7 @@ typedef struct
 	short fwd[RP_FRAMES], up[RP_FRAMES];
 	vec3_t org[RP_FRAMES], vel[RP_FRAMES];
 	qboolean ground[RP_FRAMES];
+	int check;		// bot_dclimb 32: the climb's check (climb_start), 2 = its first jump has no take-off boost, as people's
 	qboolean reactive;	// bot_dclimb: re-jump on ground contacts below the top instead of the stored up presses
 	float back;	// bot_dclimb: free run-up behind the take-off on the approach line (u)
 	int fails, lands;	// bot_dclimb: replays that ended without / with the top, all bots on the map
@@ -577,6 +578,7 @@ void BOTLIB_UplinkReplayStore(int from, int to, const vec3_t start, const vec3_t
 	q->to = to;
 	q->variant = variant;
 	q->reactive = false;
+	q->check = 0;
 	rp_num++;
 }
 
@@ -625,6 +627,13 @@ static int climb_up(climb_pol_t *c, qboolean ground, float z)
 
 // Load time, no player: a run along yaw at start, the reactive re-jump. 1 = on the ground within the landing tolerance of land.
 // self NULL: load time, a run at 280 u/s along yaw from start. self: the live player's own state (origin, velocity, pmove flags).
+// bot_dclimb 32: 0 = the check as it was (a hair above the floor, so the first jump comes two sub-steps late and without the boost),
+// 1 = from the floor with the boost (what the live run does), 2 = from the floor without it
+static int climb_start;
+// set for the rest of a climb already flying: its jump policy, and the take-off's height
+static const climb_pol_t *climb_rest;
+static float climb_base_z;
+static int climb_frames;	// frames the last climb_sim_ex took
 static float climb_speed = 300.f;	// the load-time run's speed (the run-in settles at 300 u/s; 280 checks a slower one)
 static qboolean climb_sim_ex(edict_t *self, const vec3_t start_in, float yaw, const vec3_t land, rp_seq_t *rec, int delay)
 {
@@ -663,13 +672,29 @@ static qboolean climb_sim_ex(edict_t *self, const vec3_t start_in, float yaw, co
 		pm.s.velocity[0] = cosf(r) * climb_speed * 8;
 		pm.s.velocity[1] = sinf(r) * climb_speed * 8;
 	}
+	if (!self && climb_start)
+	{
+		// the floor under the snapped spot itself: a probe beside the take-off can be a step or a slope away
+		vec3_t up = { pm.s.origin[0] * 0.125f, pm.s.origin[1] * 0.125f, start[2] + 18.f }, dn = { up[0], up[1], start[2] - 24.f };
+		trace_t tr = gi.trace(up, tv(-16, -16, -24), tv(16, 16, 32), dn, NULL, MASK_PLAYERSOLID & ~CONTENTS_MONSTER);
+		if (tr.startsolid || tr.fraction >= 1.f || tr.plane.normal[2] < 0.7f)
+		{
+			climb_why = "no floor";
+			return false;
+		}
+		pm.s.pm_flags = PMF_ON_GROUND;
+		pm.s.origin[2] = floorf(tr.endpos[2] * 8.f) + 1;
+	}
 	pm.trace = BOTLIB_PredictTrace;
 	pm.pointcontents = gi.pointcontents;
 	pred_passent = self;
-	pred_mask = MASK_PLAYERSOLID & ~CONTENTS_MONSTER;
+	pred_mask = climb_rest ? MASK_PLAYERSOLID : MASK_PLAYERSOLID & ~CONTENTS_MONSTER;
 	climb_pol_t pol = { yaw, land[2], 0, 0, delay };
-	qboolean ground = self ? self->groundentity != NULL : true, airborne = false;
-	float prev_vz = 0;
+	if (climb_rest)
+		pol = *climb_rest;
+	const float low = (climb_rest ? climb_base_z : start[2]) - 64.f;
+	qboolean ground = self ? self->groundentity != NULL : true, airborne = climb_rest != NULL;
+	float prev_vz = climb_rest ? self->velocity[2] : 0;
 	const int sub = BOTLIB_ClimbSubsteps();
 	climb_why = "frames";
 	climb_jumps = 0;
@@ -685,7 +710,7 @@ static qboolean climb_sim_ex(edict_t *self, const vec3_t start_in, float yaw, co
 			const qboolean first = pol.n == pol.delay;
 			pm.cmd.upmove = climb_up(&pol, ground, z0);
 			climb_jumps += pm.cmd.upmove && ground;
-			if (first && ground)
+			if (first && ground && climb_start != 2)
 				pm.s.velocity[2] += 50 * 8; // as the bot input's jump and the replay's take-off boost
 			if (!(pm.s.pm_flags & PMF_TIME_WATERJUMP))
 				pm.s.pm_time = pm.cmd.msec / 8;
@@ -703,6 +728,12 @@ static qboolean climb_sim_ex(edict_t *self, const vec3_t start_in, float yaw, co
 			}
 			float vz = pm.s.velocity[2] * 0.125f;
 			ground = pm.groundentity != NULL;
+			climb_frames = n + 1;
+			if (climb_rest && ground && pm.groundentity->client)
+			{
+				climb_why = "on a player";
+				return false;
+			}
 			if (rec && ss == sub - 1)
 			{
 				rec->fwd[n] = pm.cmd.forwardmove;
@@ -718,13 +749,15 @@ static qboolean climb_sim_ex(edict_t *self, const vec3_t start_in, float yaw, co
 				climb_why = "fall damage";
 				return false;
 			}
-			if (org[2] < start[2] - 64.f)
+			if (org[2] < low)
 			{
 				climb_why = "fell";
 				return false;
 			}
 			if (!ground)
 				airborne = true;
+			else if (climb_start && ss != sub - 1)
+				;	// the live run ends its frame first: a touch it runs off again is no landing
 			else if (airborne && org[2] >= land[2] - CLIMB_TOP_MARGIN)
 			{
 				if (rec && ss != sub - 1)
@@ -747,8 +780,32 @@ static qboolean climb_sim(const vec3_t start, float yaw, const vec3_t land, rp_s
 	return climb_sim_ex(NULL, start, yaw, land, rec, 0);
 }
 
+// the run-up: free floor behind the take-off on the approach line, up to 96 u (a run reaches full speed in one frame), level with it
+// (a step or drop behind it puts the run-in off the take-off). Its length, or -1
+static float climb_runup(const vec3_t start, const vec3_t dir)
+{
+	vec3_t bk, s2;
+	VectorMA(start, -96.f, dir, bk);
+	VectorCopy(start, s2);
+	s2[2] += 2.f;
+	bk[2] = s2[2];
+	trace_t tr = gi.trace(s2, tv(-16, -16, -22), tv(16, 16, 32), bk, NULL, MASK_PLAYERSOLID & ~CONTENTS_MONSTER);
+	const float back = 96.f * tr.fraction - 8.f;
+	if (tr.startsolid || back < 32.f)
+		return -1;
+	vec3_t b0, b1;
+	VectorMA(start, -back, dir, b0);
+	b0[2] = start[2] + 18.f;
+	VectorCopy(b0, b1);
+	b1[2] = start[2] - 24.f;
+	trace_t ft = gi.trace(b0, tv(-16, -16, -24), tv(16, 16, 32), b1, NULL, MASK_PLAYERSOLID & ~CONTENTS_MONSTER);
+	if (ft.startsolid || ft.fraction >= 1.f || fabsf(ft.endpos[2] - start[2]) > 12.f)
+		return -1;
+	return back;
+}
+
 // Load time: the take-off nearest people's (along their approach line, then beside it, yaw +-16) from which the climb lands
-qboolean BOTLIB_ClimbSearch(const vec3_t takeoff, float yaw, const vec3_t land, qboolean loose, vec3_t s_out, float *yaw_out)
+static qboolean climb_search(const vec3_t takeoff, float yaw, const vec3_t land, qboolean loose, int kinds, vec3_t s_out, float *yaw_out)
 {
 	static const float along[] = { 0, 8, -8, 16, -16, 24, -24, 32, 40, -32, 48, 56, -40, 64, 72, 80, 96 };
 	static const float lat[] = { 0, 10, -10 };
@@ -772,49 +829,73 @@ qboolean BOTLIB_ClimbSearch(const vec3_t takeoff, float yaw, const vec3_t land, 
 				continue;
 			VectorCopy(tr.endpos, s);
 			s[2] += 0.25f;
-			for (int y = 0; y < (int)(sizeof(yo) / sizeof(yo[0])); y++)
+			for (int y = 0; y < (int)(sizeof(yo) / sizeof(yo[0])) * kinds; y++)
 			{
-				if (!climb_sim(s, yaw + yo[y], land, NULL))
+				const float syaw = yaw + yo[y / kinds];
+				if (kinds > 1)
+				{
+					climb_start = 1 + y % kinds;
+					const vec3_t dir = { cosf(DEG2RAD(syaw)), sinf(DEG2RAD(syaw)), 0 };
+					if (climb_runup(s, dir) < 0)
+						continue;
+				}
+				if (!climb_sim(s, syaw, land, NULL))
 					continue;
 				if (loose)
 				{
 					// bot_dclimb 16 (with 4): the live run jumps only when the sim from its own state lands, at one of four moments
 					// a frame (7.5 u apart) in up to three passes: 4 take-offs in a row, 1 u apart, are enough here
-					const float wy = DEG2RAD(yaw + yo[y]);
+					const float wy = DEG2RAD(syaw);
 					int row = 1;
 					for (int side = -1; side <= 1; side += 2)
 						for (int w = 1; w <= 3 && row < 4; w++, row++)
 						{
 							vec3_t sw = { s[0] + side * w * cosf(wy), s[1] + side * w * sinf(wy), s[2] };
-							if (!climb_sim(sw, yaw + yo[y], land, NULL))
+							if (!climb_sim(sw, syaw, land, NULL))
 								break;
 						}
 					if (row < 4)
 						continue;
 					VectorCopy(s, s_out);
-					*yaw_out = yaw + yo[y];
+					*yaw_out = syaw;
 					return true;
 				}
 				// the live run checks its take-off every 7.5 u (a 25 ms sub-step at 300 u/s): keep only take-offs that land from
 				// 6 u before and after too, not a 1-2 u fluke of the 10 Hz physics
-				float ry = DEG2RAD(yaw + yo[y]);
+				float ry = DEG2RAD(syaw);
 				vec3_t sb = { s[0] - 6.f * cosf(ry), s[1] - 6.f * sinf(ry), s[2] }, sa = { s[0] + 6.f * cosf(ry), s[1] + 6.f * sinf(ry), s[2] };
-				if (!climb_sim(sb, yaw + yo[y], land, NULL) || !climb_sim(sa, yaw + yo[y], land, NULL))
+				if (!climb_sim(sb, syaw, land, NULL) || !climb_sim(sa, syaw, land, NULL))
 					continue;
 				// and 8 u to either side, and from a slower run: the live run comes in up to 20 u off the line at 280-300 u/s
 				vec3_t sl = { s[0] - 8.f * sinf(ry), s[1] + 8.f * cosf(ry), s[2] }, sr = { s[0] + 8.f * sinf(ry), s[1] - 8.f * cosf(ry), s[2] };
-				qboolean side = climb_sim(sl, yaw + yo[y], land, NULL) && climb_sim(sr, yaw + yo[y], land, NULL);
+				qboolean side = climb_sim(sl, syaw, land, NULL) && climb_sim(sr, syaw, land, NULL);
 				climb_speed = 280.f;
-				qboolean slow = climb_sim(s, yaw + yo[y], land, NULL);
+				qboolean slow = climb_sim(s, syaw, land, NULL);
 				climb_speed = 300.f;
 				if (!side || !slow)
 					continue;
 				VectorCopy(s, s_out);
-				*yaw_out = yaw + yo[y];
+				*yaw_out = syaw;
 				return true;
 			}
 		}
 	return false;
+}
+
+// *start_out: which first jump lands, for BOTLIB_ClimbStore (0 without bot_dclimb 32; it needs 4, the 25 ms steps)
+qboolean BOTLIB_ClimbSearch(const vec3_t takeoff, float yaw, const vec3_t land, qboolean loose, int bits, vec3_t s_out, float *yaw_out, int *start_out)
+{
+	*start_out = climb_start = 0;
+	if ((bits & (32 | 4)) != (32 | 4))
+		return climb_search(takeoff, yaw, land, loose, 1, s_out, yaw_out);
+	// the full check first, a loose line's own only when nothing passes it
+	qboolean found = climb_search(takeoff, yaw, land, false, 2, s_out, yaw_out);
+	if (!found && loose && (bits & 16))
+		found = climb_search(takeoff, yaw, land, true, 2, s_out, yaw_out);
+	if (found)
+		*start_out = climb_start;
+	climb_start = 0;
+	return found;
 }
 
 // bot_dclimb 2: the sim's frames of one climb from a few take-offs along the line (debug)
@@ -833,7 +914,7 @@ void BOTLIB_ClimbDebug(const vec3_t takeoff, float yaw, const vec3_t land)
 }
 
 // Load time: the climb's per-frame commands for the replay (reactive: the live run re-jumps by its own ground contacts)
-qboolean BOTLIB_ClimbStore(int from, int to, const vec3_t start, float yaw, const vec3_t land)
+qboolean BOTLIB_ClimbStore(int from, int to, const vec3_t start, float yaw, const vec3_t land, int start_kind)
 {
 	if (strcmp(rp_map, level.mapname))
 	{
@@ -843,28 +924,16 @@ qboolean BOTLIB_ClimbStore(int from, int to, const vec3_t start, float yaw, cons
 	if (rp_num >= RP_MAX)
 		return false;
 	rp_seq_t *q = &rp_seq[rp_num];
-	if (!climb_sim(start, yaw, land, q) || q->n < 1)
+	climb_start = start_kind;
+	const qboolean lands = climb_sim(start, yaw, land, q);
+	climb_start = 0;
+	if (!lands || q->n < 1)
 		return false;
+	q->check = start_kind;
 	// the run's own landing is the target the live run is checked against
 	VectorCopy(q->org[q->n - 1], q->target);
-	// the run-up: free floor behind the take-off on the approach line, up to 96 u (a run reaches full speed in one frame)
-	vec3_t bk, s2;
-	VectorMA(start, -96.f, q->dir, bk);
-	VectorCopy(start, s2);
-	s2[2] += 2.f;
-	bk[2] = s2[2];
-	trace_t tr = gi.trace(s2, tv(-16, -16, -22), tv(16, 16, 32), bk, NULL, MASK_PLAYERSOLID & ~CONTENTS_MONSTER);
-	q->back = 96.f * tr.fraction - 8.f;
-	if (tr.startsolid || q->back < 32.f)
-		return false;
-	// the run-up's floor is level with the take-off (a step or drop behind it puts the run-in off the take-off)
-	vec3_t b0, b1;
-	VectorMA(start, -q->back, q->dir, b0);
-	b0[2] = start[2] + 18.f;
-	VectorCopy(b0, b1);
-	b1[2] = start[2] - 24.f;
-	trace_t ft = gi.trace(b0, tv(-16, -16, -24), tv(16, 16, 32), b1, NULL, MASK_PLAYERSOLID & ~CONTENTS_MONSTER);
-	if (ft.startsolid || ft.fraction >= 1.f || fabsf(ft.endpos[2] - start[2]) > 12.f)
+	q->back = climb_runup(start, q->dir);
+	if (q->back < 0)
 		return false;
 	q->fails = q->lands = 0;
 	q->from = from;
@@ -875,12 +944,6 @@ qboolean BOTLIB_ClimbStore(int from, int to, const vec3_t start, float yaw, cons
 	return true;
 }
 
-
-void BOTLIB_UplinkReplayReset(void)
-{
-	rp_num = 0;
-	Q_strlcpy(rp_map, level.mapname, sizeof(rp_map));
-}
 
 static rp_seq_t *rp_find(int from, int to)
 {
@@ -909,11 +972,58 @@ typedef struct
 	qboolean sub_pending;	// bot_dclimb 4: this frame's command runs as sub-steps (BOTLIB_ClimbThink)
 	int stage, passes;	// bot_dclimb run-in: 0 = back off behind the take-off, 1 = the run through it
 	int delay;	// bot_dclimb 4: sub-steps of running before the first jump
+	int fly_n;	// bot_dclimb 32: frames the climb takes from the take-off's own state (0 = not checked that way)
+	qboolean off;	// bot_dclimb 32: the fall guard has the bot, the climb is over
 	int turn_frame, turn_band, turn_phase;
 	float turn_sign, turn_goal;
 } rp_run_t;
 static rp_run_t rp_run[MAX_EDICTS];
+
+void BOTLIB_UplinkReplayReset(void)
+{
+	rp_num = 0;
+	memset(rp_run, 0, sizeof(rp_run));
+	Q_strlcpy(rp_map, level.mapname, sizeof(rp_map));
+}
+
 static int rp_stat_start, rp_stat_fly, rp_stat_ok, rp_stat_fail, rp_stat_runin_fail;
+
+// frames the replay gives a flight: a climb may fly longer from the bot's own state than from the load's
+static int rp_fly_frames(const rp_run_t *r, const rp_seq_t *q)
+{
+	return (r->fly_n > q->n ? r->fly_n : q->n) + (q->reactive ? 4 : 0);
+}
+
+// bot_dclimb 32: the fall guard (it runs before rp_cmd) only sees the first jump's arc, not the re-jump, and would brake a climb in
+// the air. True = the rest of the climb, from the bot's own state and with everybody in the way, still lands: leave it alone.
+// Otherwise the guard decides: a bot that would come down unhurt flies on, for one it acts on the climb is over (BOTLIB_ClimbOff).
+qboolean BOTLIB_ClimbStillLands(edict_t *self, qboolean launched)
+{
+	const rp_run_t *r = &rp_run[(int)(self - g_edicts)];
+	if (r->phase != RP_FLY || !r->fly_n || r->k < 1 || r->last != level.framenum - 1 || r->seq >= rp_num || strcmp(rp_map, level.mapname))
+		return false;
+	const rp_seq_t *q = &rp_seq[r->seq];
+	if (self->groundentity && self->s.origin[2] >= q->target[2] - CLIMB_TOP_MARGIN)
+		return false;	// on the top: the climb is over
+	const climb_pol_t rest = { q->yaw, q->target[2], r->pol_n, r->pol_prev_up, r->delay };
+	climb_rest = &rest;
+	climb_base_z = r->p0[2];
+	climb_start = q->check;
+	// not after a hit, on a player's head, or when the replay would end before the landing
+	const qboolean lands = !launched && !self->client->leg_damage && !(self->groundentity && self->groundentity->client) &&
+		climb_sim_ex(self, NULL, q->yaw, q->target, NULL, 0) && r->k + climb_frames <= rp_fly_frames(r, q);
+	climb_start = 0;
+	climb_rest = NULL;
+	return lands;
+}
+
+// The fall guard stopped, braked or steered a bot in such a climb: its command stays, rp_cmd ends the climb
+void BOTLIB_ClimbOff(edict_t *self)
+{
+	rp_run_t *r = &rp_run[(int)(self - g_edicts)];
+	if (r->phase == RP_FLY && r->fly_n)
+		r->off = true;
+}
 
 qboolean BOTLIB_UplinkReplayActive(edict_t *self)
 {
@@ -989,25 +1099,35 @@ void BOTLIB_ClimbView(edict_t *self, usercmd_t *cmd, float prior)
 	cmd->sidemove = (short)ns;
 }
 
+// bot_dclimb: a climb whose replays keep ending without the top (4 in a row before any landing, or under a third of them after 9) is
+// priced out of every route on the map, so bots stop queueing at a take-off the live run cannot make
+static void rp_price_out(const rp_seq_t *q)
+{
+	if ((q->fails >= 4 && !q->lands) || (q->fails + q->lands >= 9 && 3 * q->lands < q->fails + q->lands))
+		for (int l = 0; l < nodes[q->from].num_links; l++)
+			if (nodes[q->from].links[l].targetNode == q->to && nodes[q->from].links[l].cost < NAV_INFINITE)
+			{
+				if (BOTLIB_ClimbLastWay(q->from, q->to))	// bot_dclimb 32: it took the place of the straight link
+				{
+					gi.dprintf("CLIMBKEPT %s %d->%d after %d fails, %d landings: the only way up\n", level.mapname, q->from, q->to, q->fails, q->lands);
+					break;
+				}
+				nodes[q->from].links[l].cost = NAV_INFINITE;
+				BOTLIB_NAV_GraphChanged();
+				gi.dprintf("CLIMBOFF %s %d->%d after %d fails, %d landings\n", level.mapname, q->from, q->to, q->fails, q->lands);
+			}
+}
+
 static void rp_end(edict_t *self, rp_run_t *r, const char *result)
 {
 	rp_seq_t *q = &rp_seq[r->seq];
 	if (q->reactive)
 	{
-		// bot_dclimb: a climb whose replays keep ending without the top (4 in a row before any landing, or under a third of them
-		// after 9) is priced out of every route on the map, so bots stop queueing at a take-off the live run cannot make
 		if (!strcmp(result, "landed"))
 			q->lands++;
 		else
 			q->fails++;
-		if ((q->fails >= 4 && !q->lands) || (q->fails + q->lands >= 9 && 3 * q->lands < q->fails + q->lands))
-			for (int l = 0; l < nodes[q->from].num_links; l++)
-				if (nodes[q->from].links[l].targetNode == q->to && nodes[q->from].links[l].cost < NAV_INFINITE)
-				{
-					nodes[q->from].links[l].cost = NAV_INFINITE;
-					BOTLIB_NAV_GraphChanged();
-					gi.dprintf("CLIMBOFF %s %d->%d after %d fails, %d landings\n", level.mapname, q->from, q->to, q->fails, q->lands);
-				}
+		rp_price_out(q);
 	}
 	gi.dprintf("UPLREPLAY %d %s %d->%d %s after %d/%d frames: start off along %.0f lat %.0f speed %.0f (vel %.0f %.0f %.0f vs sim %.0f %.0f) recheck %s pmf %d, "
 		"%d held (last pmf %d speed %.0f); "
@@ -1105,6 +1225,7 @@ static void rp_cmd(edict_t *self, usercmd_t *ucmd)
 		if (r->stage == 0 && (VectorDistanceXY(o, back) < 16.f || (along < 16.f - q->back && lat < 16.f)))
 			r->stage = 1;
 		qboolean lands = false;
+		climb_start = q->check;
 		if (r->stage == 1 && self->groundentity && along >= -64.f && along <= 32.f && lat <= 20.f)
 			for (int d = 0; d < BOTLIB_ClimbSubsteps() && !lands; d++)
 				if (climb_sim_ex(self, NULL, q->yaw, q->target, NULL, d))
@@ -1112,10 +1233,13 @@ static void rp_cmd(edict_t *self, usercmd_t *ucmd)
 					lands = true;
 					r->delay = d;
 				}
+		climb_start = 0;
 		if (dbg)
 			gi.dprintf("CLIMBRP %d runin %d->%d stage %d pass %d along %.0f lat %.0f speed %.0f vz %.0f ground %d pmf %d lands %d (last sim: %s at %.0f %.0f %.0f, %d jumps; target %.0f %.0f %.0f)\n",
 				level.framenum, q->from, q->to, r->stage, r->passes, along, lat, sp, self->velocity[2], self->groundentity != NULL, self->client->ps.pmove.pm_flags, lands,
 				climb_why, climb_end[0], climb_end[1], climb_end[2], climb_jumps, q->target[0], q->target[1], q->target[2]);
+		r->fly_n = lands && q->reactive && q->check ? climb_frames : 0;
+		r->off = false;
 		if (lands)
 		{
 			r->phase = RP_FLY;
@@ -1182,7 +1306,9 @@ static void rp_cmd(edict_t *self, usercmd_t *ucmd)
 			if (q->reactive)
 			{
 				// bot_dclimb: the re-jump climb from the live state, as at load time
+				climb_start = q->check;
 				lands = climb_sim_ex(self, NULL, q->yaw, q->target, NULL, 0);
+				climb_start = 0;
 				memset(&p, 0, sizeof(p));
 			}
 			else
@@ -1253,7 +1379,7 @@ static void rp_cmd(edict_t *self, usercmd_t *ucmd)
 	if (q->reactive && r->k > 0 && self->groundentity && o[2] >= q->target[2] - CLIMB_TOP_MARGIN)
 	{
 		// bot_dclimb: on the top level, the climb is over
-		qboolean ok = VectorDistanceXY(o, q->target) <= 2 * CLIMB_LAND_XY && fabsf(o[2] - q->target[2]) <= CLIMB_LAND_Z;
+		qboolean ok = VectorDistanceXY(o, q->target) <= 2 * CLIMB_LAND_XY && fabsf(o[2] - q->target[2]) <= CLIMB_LAND_Z && !(q->check && self->groundentity->client);
 		if (ok)
 			rp_stat_ok++;
 		else
@@ -1261,9 +1387,16 @@ static void rp_cmd(edict_t *self, usercmd_t *ucmd)
 		rp_end(self, r, ok ? "landed" : "missed");
 		return;
 	}
-	if (r->k >= q->n + (q->reactive ? 4 : 0))
+	if (r->off)
 	{
-		qboolean ok = self->groundentity && VectorDistanceXY(o, q->target) <= PRED_LAND_XY && fabsf(o[2] - q->target[2]) <= PRED_LAND_Z;
+		// the fall guard's command stays
+		rp_stat_fail++;
+		rp_end(self, r, "missed (off the climb)");
+		return;
+	}
+	if (r->k >= rp_fly_frames(r, q))
+	{
+		qboolean ok = self->groundentity && VectorDistanceXY(o, q->target) <= PRED_LAND_XY && fabsf(o[2] - q->target[2]) <= PRED_LAND_Z && !(q->check && self->groundentity->client);
 		if (ok)
 			rp_stat_ok++;
 		else
@@ -1273,7 +1406,7 @@ static void rp_cmd(edict_t *self, usercmd_t *ucmd)
 			BOTLIB_LinkBlock(self, 20, "UPLINK MISS");
 		return;
 	}
-	if (r->k == 0 && self->groundentity && !(q->reactive && BOTLIB_ClimbSubsteps() > 1))
+	if (r->k == 0 && self->groundentity && q->check != 2 && !(q->reactive && BOTLIB_ClimbSubsteps() > 1))
 		self->velocity[2] += BOTLIB_SubJumpBoost(); // the sim's take-off boost, as the bot input's jump gives (bot_dclimb 4: at the jump's sub-step)
 	if (q->reactive && BOTLIB_ClimbSubsteps() > 1)
 	{
@@ -1314,7 +1447,7 @@ qboolean BOTLIB_ClimbThink(edict_t *self, usercmd_t *ucmd)
 		c.msec = ucmd->msec / sub;
 		const qboolean first = pol.n == pol.delay;
 		c.upmove = climb_up(&pol, self->groundentity != NULL, self->s.origin[2]);
-		if (first && self->groundentity)
+		if (first && self->groundentity && q->check != 2)
 			self->velocity[2] += 50; // the take-off boost of every bot jump, on the jump's own sub-step
 		if (!(self->client->ps.pmove.pm_flags & PMF_TIME_WATERJUMP))
 			self->client->ps.pmove.pm_time = c.msec / 8;

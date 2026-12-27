@@ -2129,12 +2129,22 @@ void kill_door(edict_t* self, edict_t* inflictor, edict_t* attacker, int damage,
 {
 	G_FreeEdict(self);
 }
+// A pool made as a moving part (func_water spawns as a "func_door"): liquid, not solid, at its middle
+static qboolean is_pool(const edict_t* door)
+{
+	vec3_t mid;
+	VectorAvg(door->absmin, door->absmax, mid);
+	const int c = gi.pointcontents(mid);
+	return (c & MASK_WATER) && !(c & CONTENTS_SOLID);
+}
+
 // Removes all door types
 void Remove_All_Doors(void)
 {
 	if (training->value)
 		return; // Do not remove doors in training mode
 
+	const qboolean keep_pools = gi.cvar("bot_pools", "0", 0)->value != 0;	// 1 = pools stay when the doors go
 
 	edict_t* door;
 	for (door = g_edicts; door < &g_edicts[globals.num_edicts]; door++)
@@ -2148,6 +2158,8 @@ void Remove_All_Doors(void)
 
 		if (strcmp(door->classname, "func_door_rotating") == 0 || strcmp(door->classname, "func_door") == 0 || strcmp(door->classname, "func_door_secret") == 0)
 		{
+			if (keep_pools && is_pool(door))
+				continue;
 			//gi.dprintf("Found door at location %f %f %f\n", door->s.origin[0], door->s.origin[1], door->s.origin[2]);
 			door->takedamage = DAMAGE_YES;
 			door->die = kill_door;
@@ -3322,6 +3334,7 @@ void BOTLIB_LoadNavCompressed(void)
 	BOTLIB_ClimbsRepair(); // bot_dclimb 1 (v93climb): people's double-jump climbs
 	BOTLIB_JumpLinksLoad(); // bot_hop 2: people's running jumps off edges, from the data dir
 	BOTLIB_HUMAN_NavHull(); // bot_navhull (#387): last, so it sees every link added above
+	BOTLIB_ClimbCuts(); // bot_dclimb 32: straight jump links people's climbs take the place of
 	BOTLIB_NAV_SinkExitLinks(); // bot_sinkexit (#442): after the hull check, which has no ladder rule for a ledge-to-rung link
 	BOTLIB_NAV_CountdownLinks(); // bot_countdown 4: people's countdown drops, after the hull check (its drops are long by design)
 	BOTLIB_PDropLinks(); // bot_pdrop 1 (v102drop): people's drops, after the hull check like the countdown drops
@@ -3779,6 +3792,7 @@ void BOTLIB_LoadNav(void)
 	BOTLIB_ClimbsRepair(); // bot_dclimb 1 (v93climb): people's double-jump climbs
 	BOTLIB_JumpLinksLoad(); // bot_hop 2: people's running jumps off edges, from the data dir
 	BOTLIB_HUMAN_NavHull(); // bot_navhull (#387): last, so it sees every link added above
+	BOTLIB_ClimbCuts(); // bot_dclimb 32: straight jump links people's climbs take the place of
 	BOTLIB_NAV_SinkExitLinks(); // bot_sinkexit (#442): after the hull check, which has no ladder rule for a ledge-to-rung link
 	BOTLIB_NAV_CountdownLinks(); // bot_countdown 4: people's countdown drops, after the hull check (its drops are long by design)
 	BOTLIB_PDropLinks(); // bot_pdrop 1 (v102drop): people's drops, after the hull check like the countdown drops

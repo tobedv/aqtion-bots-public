@@ -59,6 +59,13 @@ If you were given a link to a data source, put it into `config/local.toml` (`bas
 The maps belong to their makers and aren't ours to hand out. The public release has 15 of the 87 the tools know. The others come from your own AQtion, which fetches a map when you
 join a server that plays it: `uv run aqbots game --maps ~/path/to/AQtion` copies what is there and says when a map is another version than the one the project uses.
 
+### If you have built it before 27 December
+
+Pull and run `./bootstrap.sh --engine` again. Two faults are fixed: a server that plays several maps could stop at a map change, and on a nearly full server a bot could take the slot of
+somebody who was still connecting.
+New is the setting `bot_pools`: the bots' code takes all doors out of a map, and with them the pools that `sludge1` builds like doors. With `--set bot_pools=1` they stay.
+`bot_water` has a new bit, 4: a bot in a current gets out to the side or downstream and no longer swims against it. `--set bot_water=5` turns it on together with bit 1, for a bot that is held under a ledge.
+
 ## Where things are
 
 | Folder | What |

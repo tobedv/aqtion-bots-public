@@ -18,8 +18,14 @@ edict_t* BOTLIB_FindFreeEntity(void)
 		// bot_seedonce (#401): edict i is client slot i; golden checked maxclients+1..2
 		bot = g_edicts + i + (bot_seedonce->value ? 0 : 1);
 
-		if (!bot->inuse)
-			return bot; // Success
+		if (bot->inuse)
+			continue;
+		// people and the recorder's spectator hold a slot while they connect and over a map change, but have no entity
+		// until they are in: a bot in such a slot would be begun a second time, as them
+		const int slot = bot - g_edicts - 1;
+		if (slot < game.maxclients && (game.clients[slot].pers.connected || game.clients[slot].pers.joining))
+			continue;
+		return bot; // Success
 	}
 
 	return NULL; // Failure
@@ -249,8 +255,13 @@ static qboolean BOTLIB_PERSONA_PrevDraw(const bot_persona_t* p, int order)
 		gi.dprintf("PERSONA prev-map draw for %s order %d: %s's\n", p->id, order, persona_prev[pick].name);
 	return true;
 }
+// How many bots the map before this one saved, 0 when none or in an earlier process. The count in the file is
+// bot_connections.total_bots, which only the count managers keep up to date.
+static int prev_map_bots = 0;
+
 qboolean BOTLIB_SaveBotsFromPreviousMap(void)
 {
+	prev_map_bots = 0;
 	FILE* f;
 	char filename[128];
 	const char* file = "prev_map_bots.txt";
@@ -301,6 +312,7 @@ qboolean BOTLIB_SaveBotsFromPreviousMap(void)
 	for (i = 0; i < num_players; i++)
 	{
 		if (players[i]->is_bot == false) continue; // Skip humans
+		prev_map_bots++;
 
 		// Gender
 		fprintf(f, "%d\n", players[i]->client->pers.gender);
@@ -451,7 +463,8 @@ void BOTLIB_BotCountManager(int bots_to_spawn)
 // Add bots from the previous map from file
 // Parameters: 
 // percent of bots to keep from previous map
-qboolean BOTLIB_AddBotsFromPreviousMap(float percent)
+// saved: how many bots to read, 0 = as many as the file says
+qboolean BOTLIB_AddBotsFromPreviousMap(float percent, int saved)
 {
 	FILE* f;
 	qboolean print_dbg = false;		// Print debug info
@@ -496,12 +509,6 @@ qboolean BOTLIB_AddBotsFromPreviousMap(float percent)
 	if (strlen(filename) <= 0) return false;
 
 	// Open and check for success
-	if ((f = fopen(filename, "r")) == NULL) // Read text file
-	{
-		return false; // Ignore if file doesn't exist
-	}
-
-	// Open and check for success
 	if ((f = fopen(filename, "r")) != NULL) // Read text file
 	{
 		BOTLIB_PERSONA_LoadPrevMap(filename);
@@ -521,7 +528,7 @@ qboolean BOTLIB_AddBotsFromPreviousMap(float percent)
 
 		// Get previous bot count
 		fgets(curr_line, sizeof(curr_line), f);
-		prev_bot_count = atoi(curr_line);
+		prev_bot_count = saved > 0 ? saved : atoi(curr_line);
 		if (print_dbg) Com_Printf("%s line[%d] bot_count[%d]\n", __func__, ++line_num, prev_bot_count);
 		if (prev_bot_count <= 0)
 		{
@@ -620,6 +627,9 @@ qboolean BOTLIB_AddBotsFromPreviousMap(float percent)
 				break;
 
 			BOTLIB_PERSONA_FromPrevMap(entry, prev_name);
+			// not in the roster any more: BOTLIB_TeamFill gives the place to one who is
+			if (teamplay->value && bot_teamfill->value > 0 && bot_persona->value >= 2 && !bot_persona_joining)
+				continue;
 
 			if (use_3teams->value)
 			{
@@ -2526,25 +2536,28 @@ static void BOTLIB_TeamfillRemove(edict_t* bot)
 	ClientDisconnect(bot);
 }
 
+// Brings the previous map's bots back on a map's first check, if this process saved any: the file may also
+// hold what an earlier one (or another server in this game dir) left.
+static void BOTLIB_PrevMapBotsOnce(void)
+{
+	if (!bot_connections.tried_adding_prev_bots && prev_map_bots > 0)
+		BOTLIB_AddBotsFromPreviousMap(100, prev_map_bots);
+	bot_connections.tried_adding_prev_bots = true;
+	prev_map_bots = 0;
+}
+
 // bot_teamfill N > 0 in teamplay keeps N players on each team, humans plus bots, and owns the bot counts:
 // bot_countmanager, bot_maxteam and sv bots are not used while it is on. It fills an empty server to N a
 // side by itself, so a launcher needs no sv bots. A human joining a full team makes one bot leave it as
 // soon as one may (BOTLIB_TeamfillPick); a human leaving or switching brings a bot back at once, with
-// bot_persona 2 the next roster persona. From the second map of the process on, the previous map's bots
-// come back first so the lineup and persona draws carry over (#325).
+// bot_persona 2 the next roster persona, one that sv addbot put on that team if any is out. From the second
+// map of the process on, the previous map's bots come back first so the lineup and persona draws carry over (#325).
 static void BOTLIB_TeamFill(void)
 {
-	static qboolean ran_before = false;
 	const int n = (int)bot_teamfill->value;
 	portal_count_t pc;
 
-	if (!bot_connections.tried_adding_prev_bots) {
-		bot_connections.tried_adding_prev_bots = true;
-		// the first map would pick up whatever an earlier process (or another server in this game dir) left
-		if (ran_before)
-			BOTLIB_AddBotsFromPreviousMap(100);
-	}
-	ran_before = true;
+	BOTLIB_PrevMapBotsOnce();
 
 	Portal_Count(&pc);
 	for (int team = NOTEAM; team <= teamCount; team++) {
@@ -2604,8 +2617,14 @@ void BOTLIB_CheckBotRules(void)
 
 	// a launcher that adds exactly the bots it wants (the portal, #368) turns the counting off: otherwise the
 	// managers below take named persona bots for extras, remove them and refill with random bots
-	if (!bot_countmanager->value)
+	// The launcher adds its bots on the first map only: on a map after it they are brought back once.
+	if (!bot_countmanager->value) {
+		if ((++bot_teamcheckfrequency % 10) == 0) {
+			bot_teamcheckfrequency = 0;
+			BOTLIB_PrevMapBotsOnce();
+		}
 		return;
+	}
 
 	// check these rules every 1.0 seconds... (aka 10 frames) -- this will be faster if server hz is faster
 	if ((++bot_teamcheckfrequency % 10) != 0)
@@ -2627,7 +2646,7 @@ void BOTLIB_CheckBotRules(void)
 	if (bot_connections.tried_adding_prev_bots == false)
 	{
 		bot_connections.tried_adding_prev_bots = true; // Only called once per map
-		BOTLIB_AddBotsFromPreviousMap(100); // Try get bots from a previous map
+		BOTLIB_AddBotsFromPreviousMap(100, 0); // Try get bots from a previous map
 		BOTLIB_GetTotalPlayers(&bot_connections); // Update connection stats
 	}
 

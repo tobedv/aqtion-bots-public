@@ -41,7 +41,7 @@ def nav(b: bytes) -> None:
     for i in range(n):
         area, x, y, z_, kind, num, used, links = struct.unpack_from("<i3fBhiB", d, at)
         at += 24
-        need(-1 <= area < 100000 and kind < 32 and num in (i, -1) and used in (0, 1) and links <= 32, "node")
+        need(-1 <= area < 100000 and kind < 32 and -1 <= num < n and used in (0, 1) and links <= 32, "node")
         numbers(np.array([x, y, z_]), 8192, "place")
         for _ in range(links):
             target, what, cost = struct.unpack_from("<hBf", d, at)

@@ -267,6 +267,7 @@ botlib_src = [
   'src/action/botlib/botlib_pers.c',
   'src/action/botlib/botlib_weap.c',
   'src/action/botlib/botlib_empty.c',
+  'src/action/botlib/botlib_loot.c',
   'src/action/botlib/botlib_nade.c',
   'src/action/botlib/botlib_aimh.c',
   'src/action/botlib/botlib_clone.c',

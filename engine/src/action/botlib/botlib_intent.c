@@ -375,6 +375,15 @@ static qboolean intent_route_model(edict_t *self, int node)
 	return false;
 }
 
+qboolean BOTLIB_IntentGoto(edict_t *self, int node)
+{
+	self->bot.goal_node = INVALID;
+	BOTLIB_NAV_SetHardCost(100.f);
+	const qboolean ok = intent_route_model(self, node);
+	BOTLIB_NAV_SetHardCost(0.f);
+	return ok && self->bot.goal_node == node;
+}
+
 static int nearest_node(vec3_t pos)
 {
 	int best = INVALID;
@@ -707,9 +716,10 @@ void BOTLIB_HuntNavPrint(void)
 #define HGT_YES 8.f		// s a way that was let through is left alone
 #define HGT_FAR 400.f
 //   "move <x0> <y0> <x1> <y1> <rate>": bots up there in that box with nobody in view go to a place outside it, so often a minute.
+//   "last <share>": keep and lift count for this share against the last enemy alive too; without it he is hunted wherever he is.
 static cvar_t *bot_height, *bot_height_dir, *bot_height_b;	// _b: team 2's bits, for tests (-1 = as bot_height)
-static struct { char map[64]; qboolean ok; float z; int n; struct { float x0, y0, x1, y1, part; char kind; } a[HGT_MAX]; } hgt;
-static struct { qboolean high, swap, move; int fell; int since, until, goal, leg, leg_frame; const char *why; vec3_t at; int seen; } hgb[MAX_CLIENTS + 1];
+static struct { char map[64]; qboolean ok; float z, last; int n; struct { float x0, y0, x1, y1, part; char kind; } a[HGT_MAX]; } hgt;
+static struct { qboolean high, swap, move, one; int fell; int since, until, goal, leg, leg_frame; const char *why; vec3_t at; int seen; } hgb[MAX_CLIENTS + 1];
 static struct { unsigned long ask[2], swap[2], again, leg, way, other, fail, moves, stuck, fell; } hgc;
 static int hgt_next;
 
@@ -745,6 +755,8 @@ static void height_load(void)
 			hgt.z = v[0];
 			hgt.ok = true;
 		}
+		else if (sscanf(line, "last %f", &v[0]) == 1)
+			hgt.last = Q_clipf(v[0], 0.f, 1.f);
 		else if (hgt.n < HGT_MAX && sscanf(line, "%15s %f %f %f %f %f", word, &v[0], &v[1], &v[2], &v[3], &v[4]) == 6 && (!strcmp(word, "keep") || !strcmp(word, "lift") || !strcmp(word, "go") || !strcmp(word, "move")))
 		{
 			hgt.a[hgt.n].x0 = v[0];
@@ -927,11 +939,16 @@ static void height_check(edict_t *self)
 	if (high ? !height_route_low(b) : nodes[was].origin[2] >= hgt.z)
 		return;
 	hgb[k].why = "last enemy";
-	if (height_enemies(self) < 2)
+	const int left = height_enemies(self);
+	if (left < 1 || (left == 1 && !(hgt.last > 0.f)))
 		return;		// the last one is hunted wherever he is
+	const qboolean one = left == 1;
+	if (one && !hgb[k].one)
+		hgb[k].until = 0;	// what was drawn against more doesn't hold
+	hgb[k].one = one;
 	if (level.framenum >= hgb[k].until)
 	{
-		hgb[k].swap = random() < height_part(self->s.origin, high ? 'k' : 'l');
+		hgb[k].swap = random() < height_part(self->s.origin, high ? 'k' : 'l') * (one ? hgt.last : 1.f);
 		hgb[k].until = level.framenum + (hgb[k].swap ? HGT_NO : HGT_YES) * HZ;
 		hgb[k].goal = INVALID;
 		hgc.ask[high]++;
@@ -992,7 +1009,7 @@ static void intent_think(edict_t *self);
 void BOTLIB_IntentThink(edict_t *self)
 {
 	intent_think(self);
-	if (!BOTLIB_DrillBot(self))
+	if (!BOTLIB_DrillBot(self) && !BOTLIB_LootGoing(self))
 		height_check(self);
 	height_print();
 }
@@ -1020,6 +1037,8 @@ static void intent_think(edict_t *self)
 	}
 	if (BOTLIB_MoverBits())
 		BOTLIB_MoverIntent(self, &in, &b->intent);
+	if (BOTLIB_LootRoute(self))	// bot_loot 4: on its way to a gun
+		return;
 
 	const bot_intent_t *i = &b->intent;
 	if (i->target_node != INVALID && i->target_node < numnodes)
@@ -1171,6 +1190,14 @@ void BOTLIB_IntentArbiter(edict_t *self)
 	if (b->touching_ladder || self->waterlevel > 1 || !self->groundentity)
 	{
 		BOTLIB_MoverLegOutcome(self, 0, i->dodge);
+		return;
+	}
+	if (BOTLIB_LootExec(self))
+	{
+		BOTLIB_LMKind(self, LMK_RUN, 0.f);
+		BOTLIB_MoverLegOutcome(self, 5, i->dodge);
+		if (town)
+			TELE_Own(self, TOWN_MOWN, "loot");
 		return;
 	}
 	BOTLIB_LMKind(self, LMK_FIGHT, 0.f);

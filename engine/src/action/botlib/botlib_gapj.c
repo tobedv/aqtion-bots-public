@@ -20,7 +20,10 @@
 // become links. Dearer than GJ_DEAD_MAX deaths a try = no link at all. The last line is "end": a file without it, or with a line that makes no sense, is left out. "ladder <jump>": the jump catches a ladder, climbs it and lands at its top.
 //
 // A line "shut <x y z> <x y z> [one]": the nav's own links between the nodes at these two places are left out, both ways, or with "one" only from the first to the second: an ordinary jump that bots
-//   mostly miss, where a line of the file does it
+//   mostly miss, where a line of the file does it. A file may have only such lines: then nothing else of this applies to its map
+//
+// A line "keep": 512 does nothing on this map: the nav's links over holes stay, and there is no last check of a command. For a map
+//   whose file is only there to mend a place or two
 //
 // A line "rungs": where two ladders stand close to each other, a bot takes only the face at the rung it is going for.
 //
@@ -29,6 +32,9 @@
 //
 // A line "hold [<jump> ...]": the ordinary jump code never jumps over a link of the file whose fall costs GJ_HOLD_DMG or more, or, with numbers, over these jumps' links. A bot refused at the start (a mate in front) while the link
 //   was still its next one reached the node in the same frame and jumped there from the wrong heading
+//
+// A line "follow": the jump before the go is drawn without the opening lane. A bot that lands farther from where its lane leads than it took off goes on
+//   with the lane that leads on from the landing, instead of walking back.
 //
 // A line "past <jump> ...": narrow gaps that a fast bot slides over while it looks for a jump. One that stands on the far side is done with the jump and walks on.
 //
@@ -154,16 +160,18 @@ static char gj_map[MAX_QPATH];
 static gj_bot_t gj_bot[MAX_EDICTS];
 static float gj_own[GJ_MAX][GJ_MAXP + 1];	// 0 = not known, else the share + 1
 static gj_plan_t gj_won[GJ_MAX][2][GJ_WON];	// [from standing, from the move]
-#define GJ_SHUTS	16
+#define GJ_SHUTS	32
 static float gj_shut[GJ_SHUTS][6];
 static qboolean gj_shut_one[GJ_SHUTS];
 static int gj_nshut;
 #define GJ_ALONG_S	0.8f
 #define GJ_ALONG	150.f	// u beyond the landing's middle, the time is for these
 static struct { int until, k; } gj_walk[MAX_EDICTS];
+static qboolean gj_keep;	// the file has a line "keep"
 static qboolean gj_rungs_word;	// the file has a line "rungs"
 static qboolean gj_timed;	// the file has a line "timed"
 static qboolean gj_hold;	// ... "hold"
+static qboolean gj_follow;	// ... "follow"
 static qboolean gj_past_at[GJ_MAX];	// "past" with this jump's number
 static qboolean gj_hold_at[GJ_MAX];	// ... "hold" with this jump's number
 static int gj_held;
@@ -209,7 +217,7 @@ static int gj_bits(void)
 		bot_gapj_b = gi.cvar("bot_gapj_b", "-1", 0);
 	}
 	const int all = (int)bot_gapj->value | (bot_gapj_b->value >= 0.f ? (int)bot_gapj_b->value : 0);
-	return gj_view ? all & ~512 : all;
+	return gj_view || gj_keep ? all & ~512 : all;
 }
 
 // Does this bot's team have the lines?
@@ -772,9 +780,18 @@ qboolean BOTLIB_GapRungs(void)
 	return gj_rungs_word && gj_n && !strcmp(gj_map, level.mapname);
 }
 
+// The node right at a place, a ladder's too, else the nearest
+static int gj_shut_node(const float *p)
+{
+	for (int i = 0; i < numnodes; i++)
+		if (nodes[i].inuse && nodes[i].type != NODE_POI_LOOKAT && fabsf(nodes[i].origin[2] - p[2]) <= 1.f && VectorDistanceXY(nodes[i].origin, (float *)p) <= 1.f)
+			return i;
+	return gj_near(p, 32.f);
+}
+
 static void gj_shut_links(int i)
 {
-	const int a = gj_near(gj_shut[i], 32.f), b = gj_near(gj_shut[i] + 3, 32.f);
+	const int a = gj_shut_node(gj_shut[i]), b = gj_shut_node(gj_shut[i] + 3);
 	int n = 0;
 	for (int s = 0; s < (gj_shut_one[i] ? 1 : 2) && a != INVALID && b != INVALID; s++)
 	{
@@ -796,7 +813,7 @@ void BOTLIB_GapLinks(void)
 {
 	BOTLIB_GapViewSet(0);
 	gj_n = 0;
-	gj_timed = gj_hold = gj_view = false;
+	gj_timed = gj_hold = gj_view = gj_follow = gj_keep = false;
 	memset(gj_hold_at, 0, sizeof(gj_hold_at));
 	memset(gj_past_at, 0, sizeof(gj_past_at));
 	memset(gj_hs, 0, sizeof(gj_hs));
@@ -858,6 +875,16 @@ void BOTLIB_GapLinks(void)
 			}
 			if (!any)
 				gj_hold = true;
+			continue;
+		}
+		if (!strncmp(line, "keep", 4))
+		{
+			gj_keep = true;
+			continue;
+		}
+		if (!strncmp(line, "follow", 6))
+		{
+			gj_follow = true;
 			continue;
 		}
 		if (!strncmp(line, "past", 4))
@@ -1036,6 +1063,14 @@ void BOTLIB_GapLinks(void)
 		gj_n++;
 	}
 	fclose(f);
+	if (!bad && whole && !gj_n && (gj_nshut || gj_keep))
+	{
+		gj_view = false;
+		for (int i = 0; i < gj_nshut; i++)
+			gj_shut_links(i);
+		Com_Printf("GAPJ %s: no jumps, %d links to shut\n", level.mapname, gj_nshut);
+		return;
+	}
 	if (bad || !whole || !gj_n)
 	{
 		gi.dprintf("GAPJ ERROR %s: %s, left out\n", path, bad ? "a line that makes no sense" : whole ? "no jumps" : "no end line");
@@ -1538,6 +1573,8 @@ static void gj_end(edict_t *self, gj_bot_t *b, const char *what)
 		gj_walk[self - g_edicts].until = level.framenum + GJ_ALONG_S * HZ * gj_price[b->k].along / GJ_ALONG;
 		gj_walk[self - g_edicts].k = b->k;
 	}
+	if (gj_follow && !strcmp(what, "landed") && lights_camera_action > 3)
+		BOTLIB_ModelLaneFollow(self, gj[b->k].start);
 	b->phase = GJ_OFF;
 	b->avoid_until[b->k] = level.framenum + (gj_out[b->k] ? 1 : 10) * HZ;
 	gj_reroute(self);

@@ -31,6 +31,8 @@
 #define WP_NB 8
 
 static cvar_t *bot_weap, *bot_weap_file, *bot_weap_snlin, *bot_weap_pcycle, *bot_weap_snrate, *bot_weap_b;
+static cvar_t *bot_rifar, *bot_rifar_b, *bot_rifar_file;
+static float wp_rifar[WP_MAXP + 1];	// per persona: the player's trigger pace (0 = not in the file)
 static float wp_pis[WP_MAXP + 1];	// per persona: the player's long-gap share (<0 = not in the file)
 static float wp_pis_pool = 0.43f, wp_pis_bot = 0.21f;
 static float wp_cdf[WP_NB] = { 0.30f, 0.50f, 0.60f, 0.68f, 0.78f, 0.85f, 0.92f, 1.0f };
@@ -244,6 +246,62 @@ qboolean BOTLIB_WeapSnLow(edict_t *self, int rounds, float dist, qboolean threat
 	return false;
 }
 
+// bot_rifar (default 0 = off): factor on the scoped rifle's fire tolerance at 800+ u, blended in from 600 u, nothing nearer.
+// bot_rifar_file: "<roster id> <factor>" a line, the player's own trigger pace, times the factor above; no line = 1
+// bot_rifar_b (test only, default -1 = bot_rifar): team 2's
+static void wp_rifar_load(void)
+{
+	static char path[MAX_OSPATH], roster[MAX_OSPATH];	// the rows sit at the roster's own numbers: another roster, read again
+	char want[MAX_OSPATH], people[MAX_OSPATH], line[256], id[64], rest;
+	float k;
+	Q_strlcpy(want, bot_rifar_file->string, sizeof(want));
+	Q_strlcpy(people, bot_persona_file->string, sizeof(people));
+	if (!strcmp(path, want) && !strcmp(roster, people))
+		return;
+	Q_strlcpy(path, want, sizeof(path));
+	Q_strlcpy(roster, people, sizeof(roster));
+	memset(wp_rifar, 0, sizeof(wp_rifar));
+	FILE *f = path[0] ? fopen(path, "r") : NULL;
+	if (path[0] && !f)
+		gi.dprintf("BOTRIFAR: can't open %s\n", path);
+	int n = 0;
+	qboolean cut = false;
+	while (f && fgets(line, sizeof(line), f))
+	{
+		const qboolean tail = cut;	// the rest of a line longer than the buffer is no line of its own
+		cut = !strchr(line, '\n');
+		if (tail || line[0] == '#' || sscanf(line, "%63s %f %c", id, &k, &rest) != 2 || !(k > 0.f && k < 100.f))
+			continue;
+		const int p = BOTLIB_PERSONA_Find(id);
+		if (p > 0 && p <= WP_MAXP)
+			wp_rifar[p] = k, n++;
+	}
+	if (f)
+	{
+		fclose(f);
+		gi.dprintf("BOTRIFAR: %d personas %s\n", n, path);
+	}
+}
+
+static float BOTLIB_RifarK(edict_t *self)
+{
+	if (!bot_rifar)
+	{
+		bot_rifar = gi.cvar("bot_rifar", "0", 0);
+		bot_rifar_b = gi.cvar("bot_rifar_b", "-1", 0);
+		bot_rifar_file = gi.cvar("bot_rifar_file", "", 0);
+	}
+	float k = self->client->resp.team == TEAM2 && bot_rifar_b->value >= 0.f ? bot_rifar_b->value : bot_rifar->value;
+	edict_t *e = self->enemy && self->enemy->client ? self->enemy : self->bot.aim.percept_enemy;
+	if (k <= 0.f || !e || !e->client || self->client->weapon != FindItemByNum(SNIPER_NUM) || self->client->ps.fov >= 89.f)
+		return 1.f;
+	wp_rifar_load();
+	const int p = self->bot.skill.persona;
+	if (p > 0 && p <= WP_MAXP && wp_rifar[p] > 0.f)
+		k *= wp_rifar[p];
+	return 1.f + (Q_clipf(k, 0.2f, 5.f) - 1.f) * Q_clipf((VectorDistance(self->s.origin, e->s.origin) - 600.f) / 200.f, 0.f, 1.f);
+}
+
 // ---- bit 4
 // the rifle's fire tolerance (deg) at this distance: bot_weap_snlin units, wider for weaker aim (x1.2 at the bottom of the skill
 // range, x0.8 at the top) and by bot_staraim's factor
@@ -253,6 +311,7 @@ float BOTLIB_WeapRifleTol(edict_t *self, float dist)
 	float t = bot_weap_snlin->value * (1.2f - 0.4f * sa);
 	if (self->bot.skill.star_m > 0.f)
 		t *= self->bot.skill.star_m;
+	t *= BOTLIB_RifarK(self);
 	return RAD2DEG(atan2f(t, fmaxf(dist, 1.f)));
 }
 

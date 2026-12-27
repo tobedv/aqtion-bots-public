@@ -1979,6 +1979,7 @@ typedef struct
 	int firing_style;
 
 	qboolean mvdspec;
+	qboolean joining;			// a person holds the slot from ClientConnect on, before they are in
 
 	xmenu_t x_menu;
 

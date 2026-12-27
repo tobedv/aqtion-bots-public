@@ -982,6 +982,7 @@ void BOTLIB_Think(edict_t* self)
 	BOTLIB_Look(self, &ucmd);
 
 	BOTLIB_HumanStateTick(self);
+	BOTLIB_LootThink(self);	// bot_loot: a dead player's gun in passing
 	BOTLIB_ChooseWeapon(self);
 	if (((int)bot_fightsense->value & 2) && self->bot.see_enemies)
 		BOTLIB_FightSenseBandage(self);
