@@ -39,6 +39,9 @@ What `--bots` takes. Only the first two are needed; whatever a settings file nam
 | `tables/VERSION/gapj/MAP.gapj` | jumps over gaps, and links to shut (`bot_gapj_dir @tables/VERSION/gapj`), see below |
 | `tables/common/climbs/MAP.climbs` | double jumps up to high places (`bot_dclimb_dir @tables/common/climbs`), see below |
 
+In a `.nav` file a ladder is a row of points, one about every 30 units of height, joined by ladder links. The game misses some ladders that people use. One can be added by hand: new points go at the end,
+so that the old ones keep their numbers. The ladder at the north window on `tokyo` came into 5.6 this way.
+
 Jump files hold the jumps over gaps that people make on a map (`bot_gapj`, `bot_gapj_dir`). A file may also have no jump and only lines `shut`: each takes out the links between two points that bots fail at.
 The word `keep` leaves all other links of the map alone; without it (and with 512 in `bot_gapj`) a jump file
 also closes the map's own links over deadly holes and checks a bot's moves near them.
