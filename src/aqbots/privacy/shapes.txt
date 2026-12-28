@@ -3,6 +3,7 @@
 .climbs	cut n*6
 .climbs	loose
 .climbs	n*8
+.climbs	new
 .climbs	old
 .climbs	spot
 .gapj	cost n*5

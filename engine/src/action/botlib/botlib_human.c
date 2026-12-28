@@ -4152,7 +4152,7 @@ void BOTLIB_HUMAN_LearnBadLink(int from, int to)
 // a run at the node; the ones that land get a NODE_JUMP link. Runs after the nav
 // is loaded or built, so it works on saved navs too.
 // ---------------------------------------------------------------------------
-#define UPL_MAX			256
+#define UPL_MAX			512
 #define UPL_PER_TOP		3
 #define UPL_MIN_DZ		40.f
 #define UPL_MAX_DZ		150.f
@@ -4165,6 +4165,7 @@ void BOTLIB_HUMAN_LearnBadLink(int from, int to)
 static int upl_from[UPL_MAX], upl_to[UPL_MAX], upl_num;
 static int upl_tovar[UPL_MAX];		// jump variant simulated from the human take-off point, -1 none
 static qboolean upl_climb[UPL_MAX];	// bot_dclimb: a people's double-jump climb with a reactive replay
+static byte upl_at[MAX_PNODES];	// a climb starts at this node
 static vec3_t upl_takeoff[UPL_MAX];
 static qboolean upl_add_takeoff_link(int base, int top)
 {
@@ -4178,7 +4179,7 @@ static char upl_map[MAX_QPATH];
 // bot_dclimb: the link is a climb added by BOTLIB_ClimbsRepair (its replay was simulated; the nav hull check leaves it)
 qboolean BOTLIB_ClimbIs(int from, int to)
 {
-	if (!upl_num || strcmp(upl_map, level.mapname))
+	if (!upl_num || strcmp(upl_map, level.mapname) || from < 0 || from >= MAX_PNODES || !upl_at[from])
 		return false;
 	for (int i = 0; i < upl_num; i++)
 		if (upl_climb[i] && upl_from[i] == from && upl_to[i] == to)
@@ -4242,6 +4243,7 @@ void BOTLIB_UplinksRepair(void)
 	cvar_t *game_dir = gi.cvar("game", "action", 0);
 	cvar_t *botdir = gi.cvar("botdir", "bots", 0);
 	upl_num = 0;
+	memset(upl_at, 0, sizeof(upl_at));
 	Q_strlcpy(upl_map, level.mapname, sizeof(upl_map));
 	BOTLIB_UplinkReplayReset();
 	if (!bot_uplinks || !((int)bot_uplinks->value & 1) || !numnodes)
@@ -4486,6 +4488,11 @@ qboolean BOTLIB_ClimbLastWay(int from, int to)
 // ("tx ty tz yaw lx ly lz n": take-off, approach heading, landing on the top, uses; mined from 10 Hz frames). For each, the take-off
 // along people's approach line from which the reactive re-jump lands on the top (BOTLIB_ClimbSearch), a NODE_JUMP link from the node
 // level with it to the node at the landing, and the climb kept for the up-link replay, which re-jumps on the bot's own ground contacts.
+// After a line "new" (bot_dclimb 128) the take-offs are proven beforehand and only checked once. On a map with that line bot_dclimb 128 also
+// takes the surcharge off all its climbs; every other map stays as without it.
+int BOTLIB_ClimbProven(vec3_t start, float yaw, const vec3_t land);
+void BOTLIB_ClimbUnstore(void);
+void BOTLIB_ClimbFloor(qboolean on);
 void BOTLIB_ClimbsRepair(void)
 {
 	cut_num = 0;
@@ -4495,6 +4502,7 @@ void BOTLIB_ClimbsRepair(void)
 	if (strcmp(upl_map, level.mapname))
 	{
 		upl_num = 0;
+		memset(upl_at, 0, sizeof(upl_at));
 		Q_strlcpy(upl_map, level.mapname, sizeof(upl_map));
 	}
 	char filename[MAX_QPATH * 2], line[256];
@@ -4509,13 +4517,30 @@ void BOTLIB_ClimbsRepair(void)
 	int climbs = 0, no_top = 0, no_land = 0, no_base = 0, added = 0;
 	qboolean loose = false;	// a line "loose": the file's next climbs may take bot_dclimb 16's check
 	int spot = 0;	// bot_dclimb 32: climbs added before the last line "spot"
+	qboolean fresh = false;
 	int bits = cv->value;	// a line "old": this map stays as without bot_dclimb 32
+	if (bits & 128)
+	{
+		qboolean any = false;
+		while (!any && fgets(line, sizeof(line), f))
+			any = !strncmp(line, "new", 3);
+		rewind(f);
+		if (!any)
+			bits &= ~128;
+	}
 	while (fgets(line, sizeof(line), f) && upl_num < UPL_MAX)
 	{
 		float to[3], yaw, land[3], cnt = 0;
 		if (!strncmp(line, "loose", 5))
 		{
 			loose = true;
+			continue;
+		}
+		if (!strncmp(line, "new", 3))
+		{
+			if (!(bits & 128))
+				break;
+			fresh = true;
 			continue;
 		}
 		if (!strncmp(line, "old", 3))
@@ -4536,6 +4561,8 @@ void BOTLIB_ClimbsRepair(void)
 		}
 		if (line[0] == '#' || sscanf(line, "%f %f %f %f %f %f %f %f", &to[0], &to[1], &to[2], &yaw, &land[0], &land[1], &land[2], &cnt) < 7)
 			continue;
+		if (!(fabsf(to[0]) <= 8192.f && fabsf(to[1]) <= 8192.f && fabsf(to[2]) <= 8192.f && fabsf(yaw) <= 360.f && fabsf(land[0]) <= 8192.f && fabsf(land[1]) <= 8192.f && fabsf(land[2]) <= 8192.f))
+			continue;	// not a place on any map, nan too
 		climbs++;
 		int top = INVALID;
 		float bd = 1e30f;
@@ -4561,7 +4588,20 @@ void BOTLIB_ClimbsRepair(void)
 		vec3_t s;
 		float syaw;
 		int start_kind;
-		if (!BOTLIB_ClimbSearch(to, yaw, land, loose, bits, s, &syaw, &start_kind))
+		BOTLIB_ClimbFloor((bits & 128) != 0);
+		if (fresh)
+		{
+			VectorCopy(to, s);
+			syaw = yaw;
+			start_kind = BOTLIB_ClimbProven(s, yaw, land);
+			if (!start_kind)
+			{
+				no_land++;
+				Com_Printf("%s INFO: %s: new climb (%.0f %.0f %.0f) yaw %.0f -> top %d: no landing\n", __func__, level.mapname, to[0], to[1], to[2], yaw, top);
+				continue;
+			}
+		}
+		else if (!BOTLIB_ClimbSearch(to, yaw, land, loose, bits, s, &syaw, &start_kind))
 		{
 			no_land++;
 			Com_Printf("%s INFO: %s: climb (%.0f %.0f %.0f) yaw %.0f -> top %d: no landing\n", __func__, level.mapname, to[0], to[1], to[2], yaw, top);
@@ -4573,7 +4613,7 @@ void BOTLIB_ClimbsRepair(void)
 		float bb = 1e30f;
 		for (int i = 0; i < numnodes; i++)
 		{
-			if (i == top || !nodes[i].inuse || upl_ladderish(i) || fabsf(nodes[i].origin[2] - s[2]) > UPL_TO_Z)
+			if (i == top || !nodes[i].inuse || upl_ladderish(i) || fabsf(nodes[i].origin[2] - s[2]) > (fresh ? 20.f : UPL_TO_Z))
 				continue;
 			float dxy = VectorDistanceXY(nodes[i].origin, s);
 			if (dxy <= UPL_TO_XY && dxy < bb)
@@ -4602,13 +4642,18 @@ void BOTLIB_ClimbsRepair(void)
 		{
 			// the up-links' run-in cost (bot_dclimb_cost, default UPL_TAKEOFF_COST); a drill sets 0 so the route takes the climb
 			if (!BOTLIB_AddNodeLink(base, top, NODE_JUMP, true))
+			{
+				BOTLIB_ClimbUnstore();
 				continue;
-			nodes[base].links[nodes[base].num_links - 1].cost += gi.cvar("bot_dclimb_cost", va("%d", (int)UPL_TAKEOFF_COST), 0)->value;
+			}
+			if (!(bits & 128))
+				nodes[base].links[nodes[base].num_links - 1].cost += gi.cvar("bot_dclimb_cost", va("%d", (int)UPL_TAKEOFF_COST), 0)->value;
 		}
 		upl_from[upl_num] = base;
 		upl_to[upl_num] = top;
 		upl_tovar[upl_num] = 0;
 		upl_climb[upl_num] = true;
+		upl_at[base] = 1;
 		VectorCopy(s, upl_takeoff[upl_num]);
 		upl_num++;
 		added++;

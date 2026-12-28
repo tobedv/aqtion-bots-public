@@ -119,6 +119,7 @@ def test_a_bots_folder_and_what_it_refuses(tmp_path):
     ("tables/5.6/gapj/tropical.gapj", "shut 1 2 3 4 5 6 one\nkeep\nend\n", "keep PlantedTwo\nend\n"),
     ("tables/common/climbs/hazel.climbs", "loose\nspot\n1 2 3 4 5 6 7 8\ncut 1 2 3 4 5 6\n", "cut 1 2 3 4 5 PlantedTwo\n"),
     ("tables/common/climbs/campsite.climbs", "old\n1 2 3 4 5 6 7 8\n", "old PlantedTwo\n"),
+    ("tables/common/climbs/tokyo.climbs", "new\n1 2 3 4 5 6 7 8\n", "new PlantedTwo\n"),
     ("tables/5.6/height/rooftops.hgt", "high 640\nlast 1\n", "high 640\nlast PlantedTwo\n"),
     ("tables/5.6/gapj/rooftops.gapj", "hold 1 2 3 4 5 6\nend\n", "hold 1 2 3 4 5 PlantedTwo\nend\n"),
     ("tables/5.6/gapj/mesto.gapj", "hold\nend\n", "hold PlantedTwo\nend\n"),

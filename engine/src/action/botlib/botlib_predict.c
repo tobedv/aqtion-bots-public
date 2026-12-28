@@ -432,7 +432,7 @@ static qboolean BOTLIB_PredictJumpLands(edict_t *self, int vi, float base_yaw, v
 
 // Up-link replay (#218): the per-frame usercmds the load-time sim validated, and
 // the sim's own track to compare the live jump against
-#define RP_MAX		64
+#define RP_MAX		512
 #define RP_FRAMES	128
 typedef struct
 {
@@ -780,6 +780,12 @@ static qboolean climb_sim(const vec3_t start, float yaw, const vec3_t land, rp_s
 	return climb_sim_ex(NULL, start, yaw, land, rec, 0);
 }
 
+static qboolean climb_floor;	// bot_dclimb 128 on this map: the run-up has floor behind it too
+void BOTLIB_ClimbFloor(qboolean on)
+{
+	climb_floor = on;
+}
+
 // the run-up: free floor behind the take-off on the approach line, up to 96 u (a run reaches full speed in one frame), level with it
 // (a step or drop behind it puts the run-in off the take-off). Its length, or -1
 static float climb_runup(const vec3_t start, const vec3_t dir)
@@ -790,9 +796,25 @@ static float climb_runup(const vec3_t start, const vec3_t dir)
 	s2[2] += 2.f;
 	bk[2] = s2[2];
 	trace_t tr = gi.trace(s2, tv(-16, -16, -22), tv(16, 16, 32), bk, NULL, MASK_PLAYERSOLID & ~CONTENTS_MONSTER);
-	const float back = 96.f * tr.fraction - 8.f;
+	float back = 96.f * tr.fraction - 8.f;
 	if (tr.startsolid || back < 32.f)
 		return -1;
+	// a bot backs off at full speed and goes some 20 u too far, so there is floor (or a wall) behind the run-up as well
+	if (climb_floor && (tr.fraction >= 1.f || back > 32.f))
+		for (;; back -= 8.f)
+		{
+			if (back < 32.f)
+				return -1;
+			vec3_t e0, e1;
+			VectorMA(start, -(back + 20.f), dir, e0);
+			e0[2] = start[2] + 2.f;
+			if (gi.trace(s2, tv(-8, -8, -22), tv(8, 8, 32), e0, NULL, MASK_PLAYERSOLID & ~CONTENTS_MONSTER).fraction < 1.f)
+				break;	// a wall holds it
+			VectorCopy(e0, e1);
+			e1[2] = start[2] - 42.f;
+			if (gi.trace(e0, tv(-8, -8, 0), tv(8, 8, 32), e1, NULL, MASK_PLAYERSOLID & ~CONTENTS_MONSTER).fraction < 1.f)
+				break;
+		}
 	vec3_t b0, b1;
 	VectorMA(start, -back, dir, b0);
 	b0[2] = start[2] + 18.f;
@@ -911,6 +933,41 @@ void BOTLIB_ClimbDebug(const vec3_t takeoff, float yaw, const vec3_t land)
 		for (int k = 0; k < q.n; k++)
 			gi.dprintf("CLIMBDBG   f%d up %d org %.0f %.0f %.0f vel %.0f %.0f %.0f ground %d\n", k, q.up[k], q.org[k][0], q.org[k][1], q.org[k][2], q.vel[k][0], q.vel[k][1], q.vel[k][2], q.ground[k]);
 	}
+}
+
+// A take-off proven beforehand: which first jump lands from it now (1 with the lift, 2 without), 0 = neither
+int BOTLIB_ClimbProven(vec3_t start, float yaw, const vec3_t land)
+{
+	const vec3_t up = { start[0], start[1], start[2] + 18.f }, dn = { start[0], start[1], start[2] - 24.f };
+	const trace_t tr = gi.trace(up, tv(-16, -16, -24), tv(16, 16, 32), dn, NULL, MASK_PLAYERSOLID & ~CONTENTS_MONSTER);
+	if (tr.startsolid || tr.fraction >= 1.f)
+		return 0;
+	start[2] = tr.endpos[2] + 0.25f;
+	// the kind that lands from here, and from more of the spots 6 u before and after
+	int kind = 0, best = 0;
+	const vec3_t dir = { cosf(DEG2RAD(yaw)), sinf(DEG2RAD(yaw)), 0 };
+	for (climb_start = 1; climb_start <= 2 && best < 3; climb_start++)
+	{
+		if (!climb_sim(start, yaw, land, NULL))
+			continue;
+		vec3_t a, b;
+		VectorMA(start, -6.f, dir, a);
+		VectorMA(start, 6.f, dir, b);
+		const int n = 1 + climb_sim(a, yaw, land, NULL) + climb_sim(b, yaw, land, NULL);
+		if (n > best)
+		{
+			best = n;
+			kind = climb_start;
+		}
+	}
+	climb_start = 0;
+	return kind;
+}
+
+// The climb stored last got no link: its place is free again
+void BOTLIB_ClimbUnstore(void)
+{
+	rp_num--;
 }
 
 // Load time: the climb's per-frame commands for the replay (reactive: the live run re-jumps by its own ground contacts)
