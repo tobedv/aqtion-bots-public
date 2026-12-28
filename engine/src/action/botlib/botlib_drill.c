@@ -1,21 +1,23 @@
 // botlib_drill.c -- movement drill rig. bot_drill <file> (empty = off): the first bot runs every line of the file
 // N times (bot_drill_n): placed before the take-off facing the landing, routed by the nav to the landing node,
-// scored per try. Other bots stand still; the drill bot ignores enemies. Lines: id kind tx ty tz lx ly lz [speed [runup]].
+// scored per try. Other bots stand still; the drill bot ignores enemies. Lines: id kind tx ty tz lx ly lz [speed [runup [angle]]].
+// angle: the start lies that many degrees off the line through take-off and landing. A people's drop (bot_pdrop) ends at its link's node.
 // Console: "DRILL try ..." per try, "DRILL sum ..." per line, "DRILL DONE" at the end (then quit when bot_drill_quit).
 
 #include "../g_local.h"
 #include "../acesrc/acebot.h"
 #include "botlib.h"
 
-#define DR_MAX		128
+#define DR_MAX		1024
 #define DR_LAND_XY	48.f
 #define DR_LAND_Z	24.f
 
 typedef struct
 {
 	char id[32], kind[16];
-	vec3_t to, land;
-	float speed, runup;
+	vec3_t to, land, aim;
+	float speed, runup, angle;
+	int node;
 } drill_t;
 
 typedef struct
@@ -27,6 +29,8 @@ typedef struct
 
 enum { DRP_WAIT, DRP_SETUP, DRP_RUN, DRP_GAP, DRP_DONE };
 static drill_t dr[DR_MAX];
+static const char *dr_res;
+static int dr_res_f;
 static drill_sum_t dr_sum[DR_MAX];
 static int dr_num = -1, dr_bot, dr_cur, dr_try, dr_phase, dr_t0, dr_land, dr_jumps, dr_bounces, dr_hp0;
 static float dr_mind, dr_lift_z, dr_floor_z;
@@ -52,9 +56,13 @@ static void dr_load(void)
 		d->runup = -1;
 		if (line[0] == '#')
 			continue;
-		int nf = sscanf(line, "%31s %15s %f %f %f %f %f %f %f %f", d->id, d->kind, &d->to[0], &d->to[1], &d->to[2], &d->land[0], &d->land[1], &d->land[2], &d->speed, &d->runup);
+		int nf = sscanf(line, "%31s %15s %f %f %f %f %f %f %f %f %f", d->id, d->kind, &d->to[0], &d->to[1], &d->to[2], &d->land[0], &d->land[1], &d->land[2], &d->speed, &d->runup, &d->angle);
 		if (nf < 8)
 			continue;
+		VectorCopy(d->land, d->aim);
+		d->node = BOTLIB_PDropTo(d->to, d->land);
+		if (d->node != INVALID)
+			VectorCopy(nodes[d->node].origin, d->land);
 		if (d->speed < 0)
 			d->speed = !strcmp(d->kind, "edge") || !strcmp(d->kind, "drop") ? 300.f : 0.f;
 		if (d->runup < 0)
@@ -107,8 +115,10 @@ static qboolean dr_goto(edict_t *self)
 
 static void dr_setup(edict_t *self, const drill_t *d)
 {
-	vec3_t h = { d->land[0] - d->to[0], d->land[1] - d->to[1], 0 }, s;
+	vec3_t h = { d->aim[0] - d->to[0], d->aim[1] - d->to[1], 0 }, s;
 	VectorNormalize(h);
+	const float ax = cosf(DEG2RAD(d->angle)), ay = sinf(DEG2RAD(d->angle));
+	VectorSet(h, h[0] * ax - h[1] * ay, h[0] * ay + h[1] * ax, 0);
 	// the start: runup behind the take-off, shortened until the box is clear and there is floor under it
 	float r = d->runup;
 	for (;; r -= 16.f)
@@ -150,9 +160,10 @@ static void dr_setup(edict_t *self, const drill_t *d)
 		b->aim.avoid_until[i] = 0;
 	b->aim.prog_next = INVALID;
 	BOTLIB_PredictJumpReset(self);
-	dr_land = dr_nearest_node(d->land);
+	dr_land = d->node != INVALID ? d->node : dr_nearest_node(d->land);
 	qboolean routed = dr_land != INVALID && dr_goto(self);
 	dr_t0 = level.framenum;
+	dr_res = NULL;
 	dr_jumps = dr_bounces = 0;
 	dr_mind = VectorDistanceXY(s, (float *)d->land);
 	dr_air = false;
@@ -325,6 +336,12 @@ void BOTLIB_DrillThink(edict_t *self)
 	if (bot_drill_trace->value)
 		gi.dprintf("DRILL trace %s %d f %d at %.0f %.0f %.0f vel %.0f %.0f %.0f g %d cur %d next %d goal %d speed %.0f\n", d->id, dr_try, level.framenum - dr_t0, o[0], o[1], o[2],
 			self->velocity[0], self->velocity[1], self->velocity[2], ground, self->bot.current_node, self->bot.next_node, self->bot.goal_node, self->bot.bi.speed);
+	if (dr_res && level.framenum > dr_res_f + 2)
+	{
+		// a people's drop is scored three frames after it ended: the fall's damage comes a frame late
+		dr_end(self, d, dr_res);
+		return;
+	}
 	if (!IS_ALIVE(self))
 	{
 		dr_end(self, d, "dead");
@@ -334,14 +351,22 @@ void BOTLIB_DrillThink(edict_t *self)
 	if ((ground && dxy <= DR_LAND_XY && fabsf(o[2] - d->land[2]) <= DR_LAND_Z) ||
 		(self->waterlevel >= 2 && dxy <= DR_LAND_XY + 16.f && fabsf(o[2] - d->land[2]) <= 2.f * DR_LAND_Z))
 	{
-		dr_end(self, d, "made");
+		if (d->node == INVALID)
+			dr_end(self, d, "made");
+		else if (!dr_res)
+			dr_res = "made", dr_res_f = level.framenum;
 		return;
 	}
 	if (ground && o[2] < fminf(dr_floor_z, d->land[2]) - 40.f)
 	{
-		dr_end(self, d, "fell");
+		if (d->node == INVALID)
+			dr_end(self, d, "fell");
+		else if (!dr_res)
+			dr_res = "fell", dr_res_f = level.framenum;
 		return;
 	}
+	if (dr_res)
+		return;
 	if (dxy > dr_mind + 160.f)
 	{
 		dr_end(self, d, "back");

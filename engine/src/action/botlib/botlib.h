@@ -1117,6 +1117,7 @@ void BOTLIB_StillRouteCost(edict_t* self, qboolean on);
 qboolean BOTLIB_StillMove(edict_t* self);
 int BOTLIB_PDropBits(void);									// bot_pdrop (botlib_pdrop.c): people's drops as nav links
 int BOTLIB_PDropLink(int from, int to);
+int BOTLIB_PDropTo(const vec3_t T, const vec3_t L);
 float BOTLIB_PDropCost(const edict_t *ent, int from, int to);
 float BOTLIB_PDropLadderExtra(const edict_t *ent, int from, int to);
 void BOTLIB_PDropLinks(void);

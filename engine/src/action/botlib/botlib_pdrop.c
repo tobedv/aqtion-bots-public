@@ -4,9 +4,12 @@
 // high ground by dropping off an edge, and for most bot paths through a ladder the nav has no other way down. From people's 10 Hz
 // frames (v102drop an/dropmine.py, an/sites.py) the free falls of 120 u or more are clustered into drop sites;
 // <bot_pdrop_dir>/<map>.pdrop (outside git, coordinates only) lists them:
-//   tx ty tz lx ly lz espd eyaw bound n [jump]
+//   tx ty tz lx ly lz espd eyaw bound n [jump [miss]]
 // take-off (the last row on the edge), landing, people's speed (u/s) and heading (deg) over the edge, the damage bound (hp: the
 // most people's landings there cost, 90th percentile), uses and the share of people who jumped off.
+// miss: the drop people take in place of the ladder beside it, often onto a ledge; what a fall past its landing costs (hp). It is the
+// bound of the link, and the rules on narrow landings and on the gain over the plain route do not apply. A ledge without a node:
+// the link leads to the node on the floor below (pd_below), two drops in a row.
 //  1 = links. For each line: the from node is a non-ladder node level with the take-off (32 u), within 128 u of it and not past the
 //      edge along the heading; the to node is the node nearest the landing (96 u, 40 u of height). A NODE_STAND_DROP link from -> to
 //      unless the nav already has one; only drops that shorten the plain route by bot_pdrop_gain (default 1.3) times or more, or whose
@@ -46,9 +49,11 @@
 #define PD_EDGE_R	192.f	// the executor takes over this close to the take-off
 #define PD_LAND_XY	96.f
 #define PD_LAND_Z	40.f
+#define PD_BELOW_XY	192.f	// the floor point below a ledge: this near it, and no deeper than a fall that takes no health
+#define PD_BELOW_Z	176.f
 #define PD_ARM_S	1.5f
 
-static cvar_t *bot_pdrop, *bot_pdrop_dir, *bot_pdrop_gain, *bot_pdrop_hp, *bot_pdrop_margin, *bot_pdrop_max, *bot_pdrop_out, *bot_pdrop_ladk, *bot_pdrop_b;
+static cvar_t *bot_pdrop, *bot_pdrop_dir, *bot_pdrop_gain, *bot_pdrop_hp, *bot_pdrop_margin, *bot_pdrop_max, *bot_pdrop_out, *bot_pdrop_ladk, *bot_pdrop_b, *bot_pdrop_mteam;
 static byte pd_ladmark[MAX_PNODES];
 static int pd_nladmark;
 static int pd_n;
@@ -60,6 +65,8 @@ static byte pd_has[MAX_PNODES];
 static char pd_map[MAX_QPATH];
 // per bot: the link the executor last drove and when it was on the take-off; in-drop state
 static int pd_arm_k[MAX_EDICTS], pd_arm_f[MAX_EDICTS], pd_air_k[MAX_EDICTS], pd_gnd_f[MAX_EDICTS];
+static byte pd_ledge[PD_MAX];		// the list gave the cost of a miss
+static vec3_t pd_gnd_o[MAX_EDICTS];	// where the bot first touched the floor after a drop
 // per bot: links it gave up (the guard kept refusing the move, or the health ran short at the edge), until when
 #define PD_AVOID_N 4
 static int pd_av_k[MAX_EDICTS][PD_AVOID_N], pd_av_until[MAX_EDICTS][PD_AVOID_N], pd_refuse[MAX_EDICTS], pd_arm_t0[MAX_EDICTS];
@@ -79,6 +86,7 @@ static void pd_cvars(void)
 	bot_pdrop_out = gi.cvar("bot_pdrop_out", "", 0);
 	bot_pdrop_ladk = gi.cvar("bot_pdrop_ladk", "4", 0);
 	bot_pdrop_b = gi.cvar("bot_pdrop_b", "-1", 0);
+	bot_pdrop_mteam = gi.cvar("bot_pdrop_mteam", "0", 0);
 }
 
 // every team's bits (loading, logs, drill)
@@ -97,9 +105,19 @@ static int pd_bits(const edict_t *e)
 	return (int)bot_pdrop->value;
 }
 
+
 static qboolean pd_live(void)
 {
 	return pd_n > 0 && !strcmp(pd_map, level.mapname);
+}
+
+// The node a drop from T to L leads to (the drill), or INVALID
+int BOTLIB_PDropTo(const vec3_t T, const vec3_t L)
+{
+	for (int k = 0; k < pd_n && pd_live(); k++)
+		if (VectorDistance((float *)T, pd_take[k]) < 2.f && VectorDistance((float *)L, pd_land[k]) < 2.f)
+			return pd_to[k];
+	return INVALID;
 }
 
 // The link index of from -> to, or -1
@@ -111,6 +129,12 @@ int BOTLIB_PDropLink(int from, int to)
 		if (pd_from[k] == from && pd_to[k] == to)
 			return k;
 	return -1;
+}
+
+// bot_pdrop_mteam (test only, default 0 = both): only this team takes the drops with a miss cost
+static qboolean pd_ledge_off(const edict_t *e)
+{
+	return bot_pdrop_mteam->value > 0 && e && e->client && e->client->resp.team != (int)bot_pdrop_mteam->value;
 }
 
 static qboolean pd_avoided(const edict_t *e, int k)
@@ -139,6 +163,8 @@ float BOTLIB_PDropLadderExtra(const edict_t *ent, int from, int to)
 {
 	if (!pd_nladmark || from < 0 || to < 0 || from >= numnodes || to >= numnodes || !pd_ladmark[to] || !pd_live() || !((ent ? pd_bits(ent) : BOTLIB_PDropBits()) & 32))
 		return 0.f;
+	if (pd_ladmark[to] == 2 && pd_ledge_off(ent))
+		return 0.f;
 	const float dz = nodes[from].origin[2] - nodes[to].origin[2];
 	return dz > 8.f ? bot_pdrop_ladk->value * dz : 0.f;
 }
@@ -153,6 +179,8 @@ float BOTLIB_PDropCost(const edict_t *ent, int from, int to)
 	if (ent && ent->client && !(pd_bits(ent) & 1))
 		return -2.f;	// bot_pdrop_b: a team without people's drops
 	if (ent && ent->client && pd_avoided(ent, k))
+		return -2.f;
+	if (pd_ledge[k] && pd_ledge_off(ent))
 		return -2.f;
 	if (BOTLIB_PDropBits() & 16)
 		return len;
@@ -270,6 +298,27 @@ static qboolean pd_ladderish(int n)
 	return nodes[n].type == NODE_LADDER || nodes[n].type == NODE_WATER || nodes[n].type == NODE_POI_LOOKAT || !nodes[n].inuse;
 }
 
+// The node on the floor below a ledge: the nearest one a bot gets to by stepping off the ledge towards it without a hurting fall
+static int pd_below(const vec3_t L)
+{
+	static const vec3_t mins = { -16, -16, -24 }, maxs = { 16, 16, 32 };
+	int best = INVALID;
+	float bd = PD_BELOW_XY;
+	for (int i = 0; i < numnodes; i++)
+	{
+		const float h = L[2] - nodes[i].origin[2], d = VectorDistanceXY(nodes[i].origin, (float *)L);
+		if (pd_ladderish(i) || h <= PD_LAND_Z || h > PD_BELOW_Z || d >= bd)
+			continue;
+		vec3_t over = { nodes[i].origin[0], nodes[i].origin[1], L[2] };
+		if (gi.trace((float *)L, (float *)mins, (float *)maxs, over, NULL, MASK_PLAYERSOLID).fraction < 1.f ||
+			gi.trace(over, (float *)mins, (float *)maxs, nodes[i].origin, NULL, MASK_PLAYERSOLID).fraction < 0.9f)
+			continue;
+		bd = d;
+		best = i;
+	}
+	return best;
+}
+
 // After the nav and its other added links (botlib_nodes.c, next to the countdown drops)
 void BOTLIB_PDropLinks(void)
 {
@@ -306,14 +355,15 @@ void BOTLIB_PDropLinks(void)
 	const qboolean log = (BOTLIB_PDropBits() & 8) != 0;
 	int lines = 0, nofrom = 0, noto = 0, there = 0, nogain = 0, full = 0, capped = 0;
 	// pass 1: every line against the nav as loaded (node pair, plain route without the drop)
-	typedef struct { vec3_t T, L; float spd, yaw, bound, cnt, plain, direct, jshare; int from, to; qboolean have, lad; } pd_cand_t;
+	typedef struct { vec3_t T, L; float spd, yaw, bound, cnt, plain, direct, jshare, miss; int from, to; qboolean have, lad; } pd_cand_t;
 	static pd_cand_t cand[2048];
 	int nc = 0;
 	while (fgets(line, sizeof(line), f) && nc < 2048)
 	{
 		pd_cand_t *c = &cand[nc];
 		memset(c, 0, sizeof(*c));
-		if (line[0] == '#' || sscanf(line, "%f %f %f %f %f %f %f %f %f %f %f", &c->T[0], &c->T[1], &c->T[2], &c->L[0], &c->L[1], &c->L[2], &c->spd, &c->yaw, &c->bound, &c->cnt, &c->jshare) < 9)
+		c->miss = -1.f;
+		if (line[0] == '#' || sscanf(line, "%f %f %f %f %f %f %f %f %f %f %f %f", &c->T[0], &c->T[1], &c->T[2], &c->L[0], &c->L[1], &c->L[2], &c->spd, &c->yaw, &c->bound, &c->cnt, &c->jshare, &c->miss) < 9)
 			continue;
 		lines++;
 		const float hy = DEG2RAD(c->yaw);
@@ -338,6 +388,12 @@ void BOTLIB_PDropLinks(void)
 				bt = lxy + 2.f * lz;
 				to = i;
 			}
+		}
+		if (c->miss >= 0.f)
+		{
+			c->bound = c->miss;
+			if (to == INVALID)
+				to = pd_below(c->L);
 		}
 		if (from == INVALID || to == INVALID || from == to || nodes[from].origin[2] - nodes[to].origin[2] < 64.f)
 		{
@@ -374,6 +430,7 @@ void BOTLIB_PDropLinks(void)
 		}
 		// the landing must hold a bot that comes off the edge faster or slower than people, or a little to the side: floor (or water)
 		// within 48 u under the feet 32 u short of the landing, at it, 32 and 64 u past it along the heading, and 24 u to each side
+		if (c->miss < 0.f)
 		{
 			static const float off[][2] = { { -32, 0 }, { 0, 0 }, { 32, 0 }, { 64, 0 }, { 0, -24 }, { 0, 24 } };
 			int holes = 0;
@@ -418,7 +475,7 @@ void BOTLIB_PDropLinks(void)
 		}
 		c->direct = VectorDistance(nodes[from].origin, nodes[to].origin);
 		c->plain = pd_plain(from, to, &c->lad);
-		if (!c->lad && c->plain > 0.f && c->plain < bot_pdrop_gain->value * c->direct)
+		if (c->miss < 0.f && !c->lad && c->plain > 0.f && c->plain < bot_pdrop_gain->value * c->direct)
 		{
 			nogain++;
 			if (log)
@@ -464,6 +521,7 @@ void BOTLIB_PDropLinks(void)
 		pd_spd[k] = c->spd < 120.f ? 120.f : c->spd > 300.f ? 300.f : c->spd;
 		pd_yaw[k] = c->yaw;
 		pd_bound[k] = c->bound;
+		pd_ledge[k] = c->miss >= 0.f;
 		// a jump off the edge where people jumped, or where a walk-off at run speed falls short of the landing
 		const float g = sv_gravity->value > 0.f ? sv_gravity->value : 800.f, fall = c->T[2] - c->L[2];
 		const float reach = 300.f * sqrtf(2.f * (fall > 0.f ? fall : 0.f) / g);
@@ -509,13 +567,14 @@ void BOTLIB_PDropLinks(void)
 					}
 				}
 			}
-			qboolean near = false;
-			for (int k = 0; k < pd_n && !near; k++)
-				near = VectorDistanceXY(pd_take[k], nodes[top].origin) <= 256.f && fabsf(pd_take[k][2] - nodes[top].origin[2]) <= 64.f + 32.f;
+			byte near = 0;	// 1 = a drop beside its top, 2 = only drops with a miss cost
+			for (int k = 0; k < pd_n && near != 1; k++)
+				if (VectorDistanceXY(pd_take[k], nodes[top].origin) <= 256.f && fabsf(pd_take[k][2] - nodes[top].origin[2]) <= 64.f + 32.f)
+					near = pd_ledge[k] ? 2 : 1;
 			if (!near)
 				continue;
 			for (int i = 0; i < nc2; i++)
-				pd_ladmark[comp[i]] = 1;
+				pd_ladmark[comp[i]] = near;
 			pd_nladmark++;
 			if (log)
 				Com_Printf("PDROP ladder top %d (%.0f %.0f %.0f), %d nodes: drop beside it, descents priced\n", top, nodes[top].origin[0], nodes[top].origin[1], nodes[top].origin[2], nc2);
@@ -721,21 +780,27 @@ void BOTLIB_PDropFrame(edict_t *self)
 	// P_FallingDamage runs at the end of the server frame, and pmove zeroes the fall speed only on the move after the one that found
 	// the floor, so the damage comes a frame after the first ground frame: close a landing two frames later (NoteFall closes it first)
 	if ((self->groundentity || self->waterlevel > 1) && pd_air_k[ei] >= 0 && !pd_gnd_f[ei])
+	{
 		pd_gnd_f[ei] = level.framenum;
-	else if ((self->groundentity || self->waterlevel > 1) && pd_air_k[ei] >= 0 && level.framenum > pd_gnd_f[ei] + 1)
+		VectorCopy(self->s.origin, pd_gnd_o[ei]);
+	}
+	// from a ledge the bot may be over the edge again by then
+	else if ((self->groundentity || self->waterlevel > 1 || (pd_air_k[ei] >= 0 && pd_ledge[pd_air_k[ei]] && pd_gnd_f[ei])) && pd_air_k[ei] >= 0 &&
+		level.framenum > pd_gnd_f[ei] + 1)
 	{
 		const int k = pd_air_k[ei];
 		pd_gnd_f[ei] = 0;
 		pd_air_k[ei] = -1;
 		pd_arm_k[ei] = -1;
-		const qboolean at = VectorDistanceXY(self->s.origin, pd_land[k]) <= 128.f && fabsf(self->s.origin[2] - pd_land[k][2]) <= 64.f;
+		const float *o = pd_ledge[k] ? pd_gnd_o[ei] : self->s.origin;
+		const qboolean at = VectorDistanceXY((float *)o, pd_land[k]) <= 128.f && fabsf(o[2] - pd_land[k][2]) <= 64.f;
 		if (at)
 			c_made[k]++;
 		else
 			c_off[k]++;
 		if (BOTLIB_PDropBits() & 8)
 			gi.dprintf("%s BOTPDROP %d hp link %d %d->%d at [%.0f %.0f %.0f]%s bound %.0f\n", self->client->pers.netname, 0, k, pd_from[k], pd_to[k],
-				self->s.origin[0], self->s.origin[1], self->s.origin[2], at ? "" : " off", pd_bound[k]);
+				o[0], o[1], o[2], at ? "" : " off", pd_bound[k]);
 	}
 	if (!IS_ALIVE(self))
 	{
