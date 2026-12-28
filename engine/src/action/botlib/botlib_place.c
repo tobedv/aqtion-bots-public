@@ -190,6 +190,13 @@ static void place_load(void)
 		bot_place_file->string);
 }
 
+// at map start, not at the first bot's first look in the first countdown
+void BOTLIB_PlacePreload(void)
+{
+	if (BOTLIB_PlaceBits() > 0)
+		place_load();
+}
+
 // does this bot's persona have a row on this map
 qboolean BOTLIB_PlaceHas(const edict_t *self)
 {

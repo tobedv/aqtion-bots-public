@@ -37,7 +37,8 @@ def test_few_pairs_a_map_still_get_a_width():
 @pytest.mark.parametrize("roster, cfg, want", [
     ("p0001 p0001 0.25" + " 0.1" * 16 + "\n", "bot_nade 0\n", 0), ("p0001 Somebody 0.25" + " 0.1" * 16 + "\n", "", 1), ("p0001 p0001 0.27" + " 0.1" * 16 + "\n", "", 1),
     ("p0001 p0001 0.25" + " 0.1" * 16 + "\n", "bot_x p0001\n", 1),
-    ("p0001 p0001 0.25" + " 0.1" * 16 + "\n", "bot_laddertop_maps rooftops,urban2\n", 0), ("p0001 p0001 0.25" + " 0.1" * 16 + "\n", "bot_laddertop_maps somebody\n", 1)])
+    ("p0001 p0001 0.25" + " 0.1" * 16 + "\n", "bot_laddertop_maps rooftops,urban2\n", 0), ("p0001 p0001 0.25" + " 0.1" * 16 + "\n", "bot_laddertop_maps somebody\n", 1),
+    ("p0001 p0001 0.25" + " 0.1" * 16 + "\n", "bot_steady_off_maps ff,rok\n", 0), ("p0001 p0001 0.25" + " 0.1" * 16 + "\n", "bot_steady_off_maps ff,somebody\n", 1)])
 def test_a_bots_folder_names_nobody(tmp_path, roster, cfg, want):
     from aqbots.privacy.check import check
     (tmp_path / "settings").mkdir()

@@ -6,6 +6,7 @@ void BOTLIB_Init(edict_t* self)
 {
 	self->classname = "bot";
 	self->suicide_timeout = level.framenum + 15.0 * HZ;
+	BOTLIB_SteadyReset(self);
 
 	self->nav = NULL; //rekkie -- surface data
 
@@ -973,6 +974,8 @@ void BOTLIB_Think(edict_t* self)
 			BOTLIB_Wander(self, &ucmd);
 		}
 		if (bot_aim->value)
+			BOTLIB_SteadyRoute(self);	// bot_steady 16
+		if (bot_aim->value)
 			BOTLIB_PathLookAhead(self); // cut corners toward the node after next when safe
 		if (bot_aim->value)
 			BOTLIB_AvoidObstacle(self); // sidestep poles and posts when forward progress stalls
@@ -1048,6 +1051,7 @@ void BOTLIB_Think(edict_t* self)
 	bot_input_t gs = self->bot.bi;
 	#define GUARD_STEP(nm) do { if (gsplit && !gown && guard_moved(&gs, &self->bot.bi)) gown = (nm); gs = self->bot.bi; } while (0)
 	BOTLIB_OutnumberedNoAdvance(self);
+	BOTLIB_SteadyMeet(self);	// bot_steady 4
 	GUARD_STEP("g_outnum");
 	BOTLIB_TAC_Gaze(self);        // navigating or holding, not engaged: look at where humans died
 	BOTLIB_UpRangeStat(self);

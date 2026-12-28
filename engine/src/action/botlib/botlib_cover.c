@@ -981,7 +981,7 @@ static void cv_holdgap(edict_t *self, cv_state_t *s)
 	qboolean seen = false;
 	for (int k = 0; k < s->rp_n && !seen; k++)
 		seen = cv_seen_at(s->rp_eyes[k], p);
-	if (!seen)
+	if (!BOTLIB_SteadyPost(self, seen))	// bot_steady 8
 		return;
 	s->st_rp_veto++;
 	for (int k = 0; k < s->trail_count && k < 8; k++)
@@ -1020,7 +1020,7 @@ void BOTLIB_CoverPost(edict_t *self)
 	qboolean seen = false;
 	for (int k = 0; k < s->dw_n && !seen; k++)
 		seen = cv_seen_at(s->dw_eyes[k], p);
-	if (!seen)
+	if (!BOTLIB_SteadyPost(self, seen))	// bot_steady 8
 		return;
 	s->st_veto++;
 	for (int k = (s->goal_idx >= 0 ? s->goal_idx + 1 : 0); k < s->trail_count && k < (s->goal_idx >= 0 ? s->goal_idx : 0) + 8; k++)

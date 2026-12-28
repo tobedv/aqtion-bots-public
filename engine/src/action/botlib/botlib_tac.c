@@ -48,7 +48,7 @@ typedef struct { vec3_t pos; int count; } tac_dpair_t;
 typedef struct { vec3_t pos; int g; int count; } tac_open_t;
 
 typedef struct { int node; float t; vec3_t pos; int frame; } tac_seed_t;		// enemy contact: seconds after ACTION, where
-typedef struct { int node; float base, prio, margin, ang, power; qboolean up; } tac_hs_t;	// up: a storey above the team spawn (bot_uprole)		// rifle hotspot (prio decays as bots are assigned)
+typedef struct { int node; float base, prio, margin, ang, power, open; qboolean up; } tac_hs_t;	// up: a storey above the team spawn (bot_uprole)		// rifle hotspot (prio decays as bots are assigned)
 
 typedef struct
 {
@@ -96,6 +96,9 @@ static tac_krec_t *tac_k = NULL;	static int tac_nk = 0;
 static tac_open_t *tac_o = NULL;	static int tac_no = 0;
 typedef struct { int g, bx, by, i; } tac_okey_t;
 static tac_okey_t *tac_okey = NULL;	// tac_o by (group, 128 u xy bucket), built on first use (#395)
+static float *tac_oown[TAC_MAX_GROUPS];	// tac_own_open per group and node, kept for the map; < 0 = not counted yet
+static int tac_oown_n = 0, tac_oown_next = 0;
+#define TAC_OPEN_PER_FRAME	32
 static byte *tac_probe = NULL;		// bot_roundspread: per node TAC_PROBE_* bits, kept for the map (#395)
 static int tac_probe_next = 0, tac_probe_n = 0, tac_probe_left = 0, tac_probe_fresh = 0;
 #define TAC_PROBE_DONE	1
@@ -263,6 +266,8 @@ static void tac_dijkstra(float *dist, const byte *lock)
 static void tac_free(void)
 {
 	free(tac_okey); tac_okey = NULL;
+	for (int g = 0; g < TAC_MAX_GROUPS; g++) { free(tac_oown[g]); tac_oown[g] = NULL; }
+	tac_oown_n = tac_oown_next = 0;
 	free(tac_probe); tac_probe = NULL; tac_probe_next = tac_probe_n = tac_probe_left = 0;
 	free(tac_s); free(tac_r); free(tac_d); free(tac_k); free(tac_o);
 	tac_s = NULL; tac_r = NULL; tac_d = NULL; tac_k = NULL; tac_o = NULL;
@@ -729,7 +734,7 @@ static int tac_obucket(float v)
 
 // Our group's humans standing here at the first kill (O records within 128u), as a count. Only the 3x3
 // 128 u buckets around the node can hold such records; counts are integers, so the sum is exact in any order.
-static float tac_own_open(const tac_team_t *t, int node)
+static float tac_count_open(int g, int node)
 {
 	float sum = 0;
 	if (!tac_no)
@@ -750,7 +755,7 @@ static float tac_own_open(const tac_team_t *t, int node)
 	for (int bx = nbx - 1; bx <= nbx + 1; bx++)
 		for (int by = nby - 1; by <= nby + 1; by++)
 		{
-			tac_okey_t key = { t->own_g, bx, by, 0 };
+			tac_okey_t key = { g, bx, by, 0 };
 			int lo = 0, hi = tac_no;
 			while (lo < hi)
 			{
@@ -767,6 +772,27 @@ static float tac_own_open(const tac_team_t *t, int node)
 			}
 		}
 	return sum;
+}
+
+// The count per group and node is the same all map long
+static float tac_own_open(int g, int node)
+{
+	if (g < 0 || g >= TAC_MAX_GROUPS)
+		return 0;
+	if (tac_oown_n != numnodes)
+	{
+		for (int k = 0; k < TAC_MAX_GROUPS; k++) { free(tac_oown[k]); tac_oown[k] = NULL; }
+		tac_oown_n = numnodes;
+		tac_oown_next = 0;
+	}
+	if (!tac_oown[g])
+	{
+		tac_oown[g] = malloc(sizeof(float) * numnodes);
+		for (int i = 0; i < numnodes; i++) tac_oown[g][i] = -1.f;
+	}
+	if (tac_oown[g][node] < 0.f)
+		tac_oown[g][node] = tac_count_open(g, node);
+	return tac_oown[g][node];
 }
 
 // Nodes that can ever be a hotspot, whatever the round (the rest of tac_build_hotspots' filter changes per round)
@@ -849,6 +875,23 @@ static void tac_probe_step(void)
 	}
 }
 
+// Count a few nodes a frame before the round needs them
+static void tac_open_step(void)
+{
+	if (!tac_no || !BOTLIB_HUMAN_Loaded() || numnodes > MAX_PNODES)
+		return;
+	for (int done = 0; tac_oown_next < numnodes && done < TAC_OPEN_PER_FRAME; tac_oown_next++)
+	{
+		if (!tac_hs_static(tac_oown_next) || tac_is_bad(tac_oown_next))
+			continue;
+		done++;
+		for (int g = 0; g < tac_ngroups; g++)
+			if (tac_reach[g])
+				tac_own_open(g, tac_oown_next);
+	}
+}
+
+static float tac_open_bonus(const tac_team_t *t, int node);
 static void tac_build_hotspots(tac_team_t *t)
 {
 	static float score[MAX_PNODES], oown[MAX_PNODES];
@@ -875,7 +918,7 @@ static void tac_build_hotspots(tac_team_t *t)
 			if (tac_wet(nodes[i].origin)) continue;
 			if (bot_hotspotledge->value && tac_ledge(nodes[i].origin)) continue;
 		}
-		oown[i] = tac_own_open(t, i);
+		oown[i] = tac_own_open(t->own_g, i);
 		if (oown[i] > omax) omax = oown[i];
 		score[i] = 1.f;
 	}
@@ -904,6 +947,7 @@ static void tac_build_hotspots(tac_team_t *t)
 		h->node = best;
 		h->base = h->prio = score[best] / top;
 		h->power = omax > 0.f ? oown[best] / omax : 0.f;
+		h->open = tac_open_bonus(t, best);
 		h->up = nodes[best].origin[2] > t->centroid[2] + TAC_UP_STOREY;
 		h->margin = t->enemy[best] - t->own[best];
 		if (bot_debug->value)
@@ -1198,7 +1242,7 @@ static void tac_assign_hotspots(int team, edict_t **members, int nm)
 				tac_hs_t *hs = &t->hs[h];
 				if (tt[hs->node] >= TAC_FAR || (reach && !reach[hs->node])) continue;
 				if (uprole && relax < 2 && hs->up && nup + nb0 > upcap) continue;
-				float s = hs->prio * tac_hs_factor(hs->margin) + 0.5f * tac_open_bonus(t, hs->node) + 0.8f * hs->power * (hs->base > 0.f ? hs->prio / hs->base : 0.f) * tac_hs_factor(hs->margin) - 0.02f * tt[hs->node];
+				float s = hs->prio * tac_hs_factor(hs->margin) + 0.5f * hs->open + 0.8f * hs->power * (hs->base > 0.f ? hs->prio / hs->base : 0.f) * tac_hs_factor(hs->margin) - 0.02f * tt[hs->node];
 				if (!relax)
 				{
 					qboolean near = false;
@@ -1360,7 +1404,10 @@ void BOTLIB_TAC_Update(edict_t *self)
 	}
 	tac_prev_lca = lca;
 	if (!tac_pending)
+	{
 		tac_probe_step();
+		tac_open_step();
+	}
 	if (bot_debug->value)
 	{
 		static int eg_round = -1;

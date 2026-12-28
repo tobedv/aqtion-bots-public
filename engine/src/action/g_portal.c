@@ -259,6 +259,17 @@ static double Portal_Clock(void)
 	return ts.tv_sec + ts.tv_nsec * 1e-9;
 }
 
+// processor time of this thread: a wait for the next frame does not count, nor does another program on the machine
+static double Portal_Work(void)
+{
+#ifdef CLOCK_THREAD_CPUTIME_ID
+	struct timespec ts;
+	if (!clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts))
+		return ts.tv_sec + ts.tv_nsec * 1e-9;
+#endif
+	return 0;
+}
+
 static float Portal_Ago(int f)
 {
 	return (level.realFramenum - f) * FRAMETIME;
@@ -386,15 +397,16 @@ static void Portal_SampleBot(edict_t *ent, float round_t)
 void Portal_ReportFrame(void)
 {
 	static int last_frame = -1, frames, last_f = -1, waits, late;
-	static double before, waited, longest;
+	static double before, waited, longest, work_before, work;	// work: the most the server computed from one frame to the next, sending included
 	double now = Portal_Clock();
+	const double work_now = Portal_Work();
 	int s = (int)((long long)now % 10), every = (int)(sv_reporthint->value * HZ);
 
 	if (level.realFramenum < last_frame) {
 		memset(trk, 0, sizeof(trk));
 		memset(reporter, 0, sizeof(reporter));
 		reports = 0;
-		before = waited = longest = 0;	// a map change is no lag
+		before = waited = longest = work = 0;	// a map change is no lag
 		waits = late = 0;
 		last_f = -1;
 	}
@@ -411,8 +423,10 @@ void Portal_ReportFrame(void)
 		longest = max(longest, ms);
 		waits++;
 		late += ms > 150;
+		work = max(work, (work_now - work_before) * 1000);
 	}
 	before = now;
+	work_before = work_now;
 
 	int round;
 	float round_t;
@@ -420,8 +434,8 @@ void Portal_ReportFrame(void)
 	const qboolean sample = bot_tele_bot->value && f != last_f && f >= 0;	// once a frame of the recording
 	last_f = f;
 	if (sample && f > 0 && f % 100 == 0 && waits) {
-		TELE_Sample("srv", -1, -1, "", "", va("%d %.1f %d", waits, waited / waits, late), (int)longest, 0);
-		waited = longest = 0;
+		TELE_Sample("srv", -1, -1, "", "", va("%d %.1f %d %.1f", waits, waited / waits, late, work), (int)longest, 0);
+		waited = longest = work = 0;
 		waits = late = 0;
 	}
 
@@ -597,7 +611,7 @@ qboolean Portal_Report(edict_t *ent, const char *text, const char *more)
 		cl->resp.team == NOTEAM ? "spec" : IS_ALIVE(ent) ? "alive" : "dead", (int)(ent - g_edicts - 1),
 		ent->s.origin[0], ent->s.origin[1], ent->s.origin[2], cl->ps.viewangles[PITCH], cl->ps.viewangles[YAW],
 		ent->health, cl->ping, lag, off, watch, front, name, said);
-	gi.cprintf(ent, PRINT_HIGH, "Report saved, thanks.\n");
+	gi.cprintf(ent, PRINT_HIGH, "Report saved, thanks. Your nick may be named in the release notes.\n");
 	return true;
 }
 

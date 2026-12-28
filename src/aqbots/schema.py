@@ -39,7 +39,7 @@ TABLES = {"frames": FRAME_COLUMNS, "events": EVENT_COLUMNS, "sight": SIGHT_COLUM
 WORDS = set((Path(__file__).parent / "privacy" / "words.txt").read_text().split("\n")) - {""}
 FIELD = re.compile(r"-?(?:\d+\.?\d*|\.\d+)(e[-+]?\d+)?|nan|-?inf|p\d{4,5}|(v4p|v3style|own)-[0-9a-f]{8}")
 _MAP = "(?:" + "|".join(sorted(MAPS)) + ")"
-SETTING = re.compile(r"(bot_[a-z0-9_]+|tgren) (-?(?:\d+\.?\d*|\.\d+)|@(tables|maps)/[A-Za-z0-9_./-]+)" + rf"|bot_laddertop_maps {_MAP}(?:,{_MAP})*")
+SETTING = re.compile(r"(bot_[a-z0-9_]+|tgren) (-?(?:\d+\.?\d*|\.\d+)|@(tables|maps)/[A-Za-z0-9_./-]+)" + rf"|bot_(?:laddertop|steady_off)_maps {_MAP}(?:,{_MAP})*")
 TABLE_NAMES = {w for w in WORDS if w.endswith((".tsv", ".txt"))} | {"persona.tsv"}
 MAP_FILES = {"human": {".hum", ".tac", ".sight", ".learn", ".uplinks"}, "nav": {".nav"}, "model": {".bm", ".cdx", ".cdxa", ".lanes", ".snz", ".jumps"}, "climbs": {".climbs"}, "pdrop": {".pdrop"}, "gapj": {".gapj"}, "height": {".hgt"}, "route-data-pooled": {".lanep"}}
 # every row of a table has one of these forms, and every comment is one of these, word for word (file or ending, tab, form): ID a player, MAP a map, NET a network's build, n a number, *5 five of them, + one or more

@@ -1019,6 +1019,18 @@ void BOTLIB_BandCmd(edict_t *self, usercmd_t *ucmd, qboolean protected_move);	//
 int BOTLIB_HabSnLimit(edict_t *self, int rounds, int max);
 int BOTLIB_HabZoomLevel(edict_t *self);
 qboolean BOTLIB_HabZoomed(edict_t *self);
+int BOTLIB_SteadyBits(const edict_t *self);								// bot_steady (botlib_steady.c): no turning round every frame, default 0
+void BOTLIB_SteadyReset(edict_t *self);
+void BOTLIB_SteadyMap(void);
+void BOTLIB_SteadyDodgeOff(edict_t *self);
+void BOTLIB_SteadyOwner(edict_t *self, int owner);
+qboolean BOTLIB_SteadyOutn(edict_t *self, const vec3_t left, float speed, const vec3_t to, const vec3_t side, qboolean hidden);
+int BOTLIB_SteadyDodge(edict_t *self, int dodge);
+qboolean BOTLIB_SteadyFlipped(edict_t *self);
+void BOTLIB_SteadyFlip(edict_t *self, qboolean flip);
+void BOTLIB_SteadyMeet(edict_t *self);
+qboolean BOTLIB_SteadyPost(edict_t *self, qboolean seen);
+void BOTLIB_SteadyRoute(edict_t *self);
 int BOTLIB_MvhBits(void);										// bot_mvh (botlib_mvh.c): movement habits, default 0
 float BOTLIB_MvhStillSpeed(void);
 float BOTLIB_MvhCarrySeconds(void);
@@ -1287,6 +1299,7 @@ typedef struct
 	double post_lr_w, post_lr_u;	// ... the log ratio at the drawn post, and the unweighted draw's expected one
 } botlib_place_stats_t;
 int BOTLIB_PlaceBits(void);
+void BOTLIB_PlacePreload(void);
 float BOTLIB_PlaceK(void);
 float BOTLIB_PlaceHK(void);
 float BOTLIB_PlaceSK(void);

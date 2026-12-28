@@ -1195,6 +1195,7 @@ void BOTLIB_IntentArbiter(edict_t *self)
 	if (BOTLIB_LootExec(self))
 	{
 		BOTLIB_LMKind(self, LMK_RUN, 0.f);
+		BOTLIB_SteadyOwner(self, 5);
 		BOTLIB_MoverLegOutcome(self, 5, i->dodge);
 		if (town)
 			TELE_Own(self, TOWN_MOWN, "loot");
@@ -1203,6 +1204,7 @@ void BOTLIB_IntentArbiter(edict_t *self)
 	BOTLIB_LMKind(self, LMK_FIGHT, 0.f);
 	if (BOTLIB_FightMoveExec(self))
 	{
+		BOTLIB_SteadyOwner(self, 3);
 		BOTLIB_MoverLegOutcome(self, 1, i->dodge);
 		if (town)
 			TELE_Own(self, TOWN_MOWN, "fightmove");
@@ -1210,6 +1212,7 @@ void BOTLIB_IntentArbiter(edict_t *self)
 	}
 	if (BOTLIB_PressExec(self))
 	{
+		BOTLIB_SteadyOwner(self, 4);
 		BOTLIB_MoverLegOutcome(self, 2, i->dodge);
 		if (town)
 			TELE_Own(self, TOWN_MOWN, "press");
@@ -1217,6 +1220,7 @@ void BOTLIB_IntentArbiter(edict_t *self)
 	}
 	if (BOTLIB_CoverExec(self))
 	{
+		BOTLIB_SteadyOwner(self, 2);
 		BOTLIB_MoverLegOutcome(self, 3, i->dodge);
 		if (town)
 			TELE_Own(self, TOWN_MOWN, "cover");
@@ -1238,6 +1242,7 @@ void BOTLIB_IntentArbiter(edict_t *self)
 	const float cap = i->speed == INTENT_WALK || (i->walk_on_fire && (b->bi.actionflags & ACTION_ATTACK) && !BOTLIB_AIM_SuppressFiring(self)) || BOTLIB_MoverRifleWalk(self) ? (float)SPEED_WALK : (float)SPEED_RUN;
 	if (i->dodge != INTENT_DODGE_NONE && BOTLIB_AIM_DodgeExec(self, i->dodge, cap))
 	{
+		BOTLIB_SteadyOwner(self, 1);
 		BOTLIB_MoverLegOutcome(self, cap < SPEED_RUN ? 6 : 7, i->dodge);
 		if (town)
 			TELE_Own(self, TOWN_MOWN, "dodge");

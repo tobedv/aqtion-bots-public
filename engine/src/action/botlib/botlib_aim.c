@@ -4950,6 +4950,9 @@ void BOTLIB_OutnumberedNoAdvance(edict_t* self)
 	if (VectorNormalize(to) < 64.f)
 		return;
 	bot_input_t* bi = &self->bot.bi;
+	const qboolean steady = v == 8 && (BOTLIB_SteadyBits(self) & 1) && bi->speed > 0;
+	const float steady_speed = bi->speed;
+	vec3_t left = { bi->dir[0], bi->dir[1], 0 };	// bot_steady 1: the move less the cuts, at its own size
 	qboolean cut = false, stand = v == 4 && !self->bot.see_enemies;
 	// bot_outnumbered 5: v4's standing bot died fast on open ground, and standing pushed still time up. Stand only
 	// where the last known enemy spot cannot see us, for at most 7 s (then only again on newer news of them);
@@ -5015,6 +5018,8 @@ void BOTLIB_OutnumberedNoAdvance(edict_t* self)
 			float away = -(bi->dir[0] * tm[0] + bi->dir[1] * tm[1]);
 			if (away > 0.1f)
 			{
+				left[0] += away * tm[0];
+				left[1] += away * tm[1];
 				bi->dir[0] += away * tm[0];
 				bi->dir[1] += away * tm[1];
 				if (bi->dir[0] * bi->dir[0] + bi->dir[1] * bi->dir[1] < 0.09f)
@@ -5068,6 +5073,25 @@ void BOTLIB_OutnumberedNoAdvance(edict_t* self)
 		if (v == 8 && bi->speed <= 0 && !(bi->actionflags & (ACTION_MOVEBACK | ACTION_MOVELEFT | ACTION_MOVERIGHT)))
 			BOTLIB_OutnumberedLateral(self, near, to);
 		cut = true;
+	}
+	if (steady && cut && !stand)
+	{
+		const float el = left[0] * to[0] + left[1] * to[1];
+		if (el > 0.1f)
+		{
+			left[0] -= el * to[0];
+			left[1] -= el * to[1];
+		}
+		const qboolean hidden = BOTLIB_OutnumberedHiddenAt(self, near, self->s.origin);
+		if (!BOTLIB_SteadyOutn(self, left, steady_speed, to, NULL, hidden))
+		{
+			vec3_t side = { 0, 0, 0 };
+			if (!BOTLIB_PredictStrafeSafe(self, a->outn_side_dir, 0.3f))
+				a->outn_side_until = 0;		// a kept side that is no longer safe is picked anew
+			if (BOTLIB_OutnumberedLateral(self, near, to))
+				VectorCopy(bi->dir, side);
+			BOTLIB_SteadyOutn(self, left, steady_speed, to, side, hidden);
+		}
 	}
 	if (v >= 6 && cut)
 		BOTLIB_OutnumberedSidestep(self, near, to, stand, theirs);
@@ -5549,6 +5573,7 @@ qboolean BOTLIB_AIM_DodgeExec(edict_t* self, int dodge, float speed)
 	vec3_t fwd, right, dir;
 	vec3_t yaw_only = { 0, self->s.angles[YAW], 0 };
 	AngleVectors(yaw_only, fwd, right, NULL);
+	dodge = BOTLIB_SteadyDodge(self, dodge);	// bot_steady 2
 	switch (dodge)
 	{
 	case INTENT_DODGE_LEFT: VectorNegate(right, dir); a->dodge_state = DODGE_STRAFE_L; break;
@@ -5558,15 +5583,36 @@ qboolean BOTLIB_AIM_DodgeExec(edict_t* self, int dodge, float speed)
 	default: return false;
 	}
 	BOTLIB_MvhLegDir(self, dodge == INTENT_DODGE_LEFT || dodge == INTENT_DODGE_RIGHT, dir);	// bot_mvh 2: the leg holds its world direction
+	if (BOTLIB_SteadyFlipped(self))
+	{
+		vec3_t other;
+		VectorNegate(dir, other);
+		if (BOTLIB_AIM_MoveClear(self, other))
+		{
+			VectorCopy(other, self->bot.bi.dir);
+			self->bot.bi.speed = speed;
+			a->dodge_state = a->dodge_state == DODGE_STRAFE_L ? DODGE_STRAFE_R : DODGE_STRAFE_L;
+			return true;
+		}
+		BOTLIB_SteadyFlip(self, false);
+	}
 	if (!BOTLIB_AIM_MoveClear(self, dir))
 	{
 		if (dodge != INTENT_DODGE_LEFT && dodge != INTENT_DODGE_RIGHT)
+		{
+			BOTLIB_SteadyDodgeOff(self);
 			return false;
+		}
 		VectorNegate(dir, dir);
 		if (!BOTLIB_AIM_MoveClear(self, dir))
+		{
+			BOTLIB_SteadyDodgeOff(self);
 			return false;
+		}
 		a->dodge_state = a->dodge_state == DODGE_STRAFE_L ? DODGE_STRAFE_R : DODGE_STRAFE_L;
 		BOTLIB_MvhLegFlip(self, dir);
+		if (BOTLIB_SteadyBits(self) & 2)
+			BOTLIB_SteadyFlip(self, true);
 	}
 	VectorCopy(dir, self->bot.bi.dir);
 	self->bot.bi.speed = speed;
