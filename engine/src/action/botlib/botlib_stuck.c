@@ -3637,6 +3637,13 @@ static const char *fall_guard(edict_t *self, usercmd_t *ucmd, int *dmg_out)
 }
 
 static int guard_acted_frame[MAX_EDICTS];
+// This command and the slide after it cost nothing, and the bot can still stop after one frame of it
+qboolean BOTLIB_GuardCanStop(edict_t *self, const usercmd_t *ucmd)
+{
+	vec3_t land;
+	return guard_eval(self, ucmd, 0.7f, land) <= 0 && guard_eval_ex(self, ucmd, 0.7f, land, true) <= 0;
+}
+
 qboolean BOTLIB_GuardActed(const edict_t *self)
 {
 	return guard_acted_frame[self - g_edicts] == level.framenum;

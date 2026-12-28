@@ -1186,6 +1186,7 @@ end_think:
 	BOTLIB_ClimbView(self, &ucmd, view_yaw);
 	BOTLIB_EmptyCmd(self, &ucmd);	// bot_empty: a drawn knife is thrown
 	BOTLIB_NadeCmd(self, &ucmd);	// bot_nade: his grenade has the last word on view, trigger and gun
+	BOTLIB_HandCmd(self, &ucmd);	// bot_hand: a turn round as people make it
 	BOTLIB_GapGuard(self, &ucmd);	// bot_gapj 512: no step and no jump into a deadly hole
 	// bot_dclimb 4: a climb frame runs as sub-steps; bot_lad 2 + bot_lad_sub: a ladder frame; bot_subcmd: the layer's frames
 	if (!BOTLIB_ClimbThink(self, &ucmd) && !BOTLIB_LadderThink(self, &ucmd) && !BOTLIB_StairThink(self, &ucmd) && !BOTLIB_SubThink(self, &ucmd))

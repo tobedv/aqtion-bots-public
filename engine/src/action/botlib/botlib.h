@@ -1035,6 +1035,10 @@ void BOTLIB_SteadyFlip(edict_t *self, qboolean flip);
 void BOTLIB_SteadyMeet(edict_t *self);
 qboolean BOTLIB_SteadyPost(edict_t *self, qboolean seen);
 void BOTLIB_SteadyRoute(edict_t *self);
+void BOTLIB_HandCmd(edict_t *self, usercmd_t *ucmd);						// bot_hand (botlib_steady.c): the last word on a turn round, default 0
+qboolean BOTLIB_HandLegShut(edict_t *self, int side);
+float BOTLIB_HandArrive(edict_t *self, const float *at, float speed);
+qboolean BOTLIB_GuardCanStop(edict_t *self, const usercmd_t *ucmd);
 int BOTLIB_MvhBits(void);										// bot_mvh (botlib_mvh.c): movement habits, default 0
 float BOTLIB_MvhStillSpeed(void);
 float BOTLIB_MvhCarrySeconds(void);

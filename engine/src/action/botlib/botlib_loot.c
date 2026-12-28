@@ -715,7 +715,7 @@ qboolean BOTLIB_LootExec(edict_t *self)
 	if (lg[lgb[cn].going - 1].e && lg_straight(self, lgb[cn].going - 1, dir))
 	{
 		VectorCopy(dir, bi->dir);
-		bi->speed = SPEED_RUN;
+		bi->speed = BOTLIB_HandArrive(self, lg[lgb[cn].going - 1].pos, SPEED_RUN);
 		bi->actionflags &= ~(ACTION_JUMP | ACTION_BOXJUMP);
 		self->bot.node_travel_time = 0;
 	}

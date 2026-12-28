@@ -7,15 +7,19 @@
 //  8 = cover post: after a step that would have been seen, the bot stays in for 0.8 s before it tries again
 // 16 = route: a plain point just passed counts as reached
 // 32 = route: the bot settles on its goal for half a second at most instead of running over it again and again
+// 64 = part 4 with the gun empty or busy: a way is kept a second (bot_steady_busy), and a hit frees no turn
+// 128 = part 1 out of the enemy's sight with no way left: he walks to a side instead of waiting
+// 256 = part 1 out of his sight: a way is kept a second and a wait lasts 0.3 s; "back within a second" counts from the way's start
+//       and makes him wait once
 #include "../g_local.h"
 #include "../acesrc/acebot.h"
 #include "botlib.h"
 
-static cvar_t *bot_steady, *bot_steady_b, *bot_steady_meet, *bot_steady_path;
+static cvar_t *bot_steady, *bot_steady_b, *bot_steady_meet, *bot_steady_path, *bot_steady_busy;
 static struct
 {
 	vec3_t dir; int frame, turn, owner;		// the move that left the arbiter and the outnumbered rule
-	vec3_t on_dir, on_to; int on_until, on_frame, on_move, wait; qboolean on_go;	// bit 1
+	vec3_t on_dir, on_to; int on_until, on_frame, on_move, on_from, wait; qboolean on_go;	// bit 1
 	int dg_run, dg_since, dg_frame; qboolean dg_flip;	// bit 2
 	int cv_until; vec3_t cv_dir;	// bit 8
 	int own_now, own_frame;
@@ -54,8 +58,61 @@ int BOTLIB_SteadyBits(const edict_t *self)
 		bot_steady_b = gi.cvar("bot_steady_b", "-1", 0);
 		bot_steady_meet = gi.cvar("bot_steady_meet", "0.5", 0);	// bit 4: seconds between two turns, path against fight step
 		bot_steady_path = gi.cvar("bot_steady_path", "0.3", 0);	// the same on the path and beside a close enemy
+		bot_steady_busy = gi.cvar("bot_steady_busy", "1", 0);	// bit 64: the same while the gun is busy
 	}
 	return (int)(bot_steady_b->value >= 0.f && self->client && self->client->resp.team == TEAM2 ? bot_steady_b->value : bot_steady->value);
+}
+
+// bot_hand (bits, default 0 = off): the last word on the finished command. A bot sends one command of 100 ms, so a turn round takes it
+// from 300 u/s one way to 180 the other within a frame; a person's keys take about 0.15 s, with a slow moment in between.
+// 1 = a turn round at speed goes through that slow moment, at people's speeds: slow ones on the line, faster ones round the side
+// 8 = dodge: a side leg that changes sides twice within 0.6 s has no room to either side: no side leg for 0.8 s
+// 16 = the last steps to the goal or to a gun on the floor get slower, so that the bot doesn't run over it and back
+static cvar_t *bot_hand, *bot_hand_b;
+static struct { int side, side_at, side_seen, shut; } hd_s[MAX_CLIENTS + 1];
+
+static int hd_bits(const edict_t *self)
+{
+	if (!bot_hand)
+	{
+		bot_hand = gi.cvar("bot_hand", "0", 0);
+		bot_hand_b = gi.cvar("bot_hand_b", "-1", 0);	// team 2's value in a match of one side against the other
+	}
+	return (int)(bot_hand_b->value >= 0.f && self->client && self->client->resp.team == TEAM2 ? bot_hand_b->value : bot_hand->value);
+}
+
+// side 0 asks, 1 and 2 tell which way the leg goes now
+qboolean BOTLIB_HandLegShut(edict_t *self, int side)
+{
+	const int i = (int)(self - g_edicts), now = level.framenum;
+	if (!(hd_bits(self) & 8) || i <= 0 || i > MAX_CLIENTS)
+		return false;
+	if (hd_s[i].shut > now + HZ || hd_s[i].side_at > now)
+		hd_s[i].shut = hd_s[i].side_at = hd_s[i].side = 0;
+	if (now < hd_s[i].shut)
+		return true;
+	if (!side)
+		return false;
+	if (now - hd_s[i].side_seen > HZ / 2)
+		hd_s[i].side = 0;
+	hd_s[i].side_seen = now;
+	if (hd_s[i].side == side)
+		return false;
+	const qboolean again = hd_s[i].side && hd_s[i].side_at && now - hd_s[i].side_at < (6 * HZ) / 10;
+	hd_s[i].side_at = hd_s[i].side ? now : 0;
+	hd_s[i].side = side;
+	if (again)
+		hd_s[i].shut = now + (8 * HZ) / 10;
+	return again;
+}
+
+// The speed for the last steps: half the way that is left in a frame, never under a slow walk
+float BOTLIB_HandArrive(edict_t *self, const float *at, float speed)
+{
+	if (!(hd_bits(self) & 16))
+		return speed;
+	const float d = hypotf(at[0] - self->s.origin[0], at[1] - self->s.origin[1]);
+	return d < 60.f ? fminf(speed, fmaxf(60.f, d * 5.f)) : speed;
 }
 
 static int st_idx(const edict_t *self)
@@ -121,6 +178,12 @@ static qboolean st_stalled(edict_t *self, int i, const vec3_t dir, float speed)
 	return st_s[i].slow >= 2;
 }
 
+static qboolean st_gun_busy(const edict_t *self)
+{
+	const weaponstate_t w = self->client->weaponstate;
+	return self->client->bandaging || w == WEAPON_ACTIVATING || w == WEAPON_DROPPING || w == WEAPON_END_MAG || w == WEAPON_RELOADING || w == WEAPON_BANDAGING;
+}
+
 // Which part wrote the arbiter's move (0 = the path)
 void BOTLIB_SteadyOwner(edict_t *self, int owner)
 {
@@ -140,6 +203,7 @@ qboolean BOTLIB_SteadyOutn(edict_t *self, const vec3_t left, float speed, const 
 	st_stats();
 	const float r = sqrtf(left[0] * left[0] + left[1] * left[1]);
 	const qboolean live = now < st_s[i].on_until && now - st_s[i].on_frame <= 2, fight = self->bot.see_enemies;
+	const int bits = BOTLIB_SteadyBits(self);
 	if (now - st_s[i].on_frame > 2)
 		st_s[i].wait = 0;
 	VectorCopy(to, st_s[i].on_to);
@@ -163,7 +227,7 @@ qboolean BOTLIB_SteadyOutn(edict_t *self, const vec3_t left, float speed, const 
 	vec3_t d = { 0, 0, 0 };
 	if (r >= 0.5f)
 		VectorSet(d, left[0] / r, left[1] / r, 0);
-	else if (!hidden || fight || tired)
+	else if (!hidden || fight || tired || (bits & 128))
 	{
 		if (!side)
 			return false;
@@ -173,11 +237,13 @@ qboolean BOTLIB_SteadyOutn(edict_t *self, const vec3_t left, float speed, const 
 	st_s[i].on_frame = now;
 	st_s[i].on_go = VectorLength(d) > 0.5f;
 	// back the way he came within a second: wait instead
-	if (st_s[i].on_go && !fight && !tired && !st_hit(self) && st_s[i].on_move && now - st_s[i].on_move < HZ && DotProduct(d, st_s[i].on_dir) < -0.5f)
+	if (st_s[i].on_go && !fight && !tired && !((bits & 256) && st_s[i].wait) && !st_hit(self) && st_s[i].on_move && now - ((bits & 256) ? st_s[i].on_from : st_s[i].on_move) < HZ && DotProduct(d, st_s[i].on_dir) < -0.5f)
 		st_s[i].on_go = false;
-	st_s[i].on_until = now + HZ / 2;
+	st_s[i].on_until = now + ((bits & 256) && !fight ? st_s[i].on_go ? HZ : (3 * HZ) / 10 : HZ / 2);
 	if (st_s[i].on_go)
 	{
+		if (!st_s[i].on_move || now - st_s[i].on_move > HZ || DotProduct(d, st_s[i].on_dir) < 0.5f)
+			st_s[i].on_from = now;
 		st_s[i].wait = 0;
 		st_s[i].on_move = now;
 		VectorCopy(d, st_s[i].on_dir);
@@ -262,8 +328,9 @@ void BOTLIB_SteadyMeet(edict_t *self)
 	{
 		// between path and fight step bot_steady_meet after the last turn, on the path and beside a close enemy bot_steady_path; a hit frees one turn
 		const float secs = (own || st_s[i].owner) && !(self->bot.see_enemies && self->bot.enemy_dist < 200.f) ? bot_steady_meet->value : bot_steady_path->value;
-		const int len = (int)(secs * HZ + 0.5f);
-		const qboolean hit = self->bot.aim.last_hit_frame >= st_s[i].turn && st_hit(self);
+		const qboolean busy = (BOTLIB_SteadyBits(self) & 64) && st_gun_busy(self);
+		const int len = (int)((busy ? fmaxf(secs, bot_steady_busy->value) : secs) * HZ + 0.5f);
+		const qboolean hit = !busy && self->bot.aim.last_hit_frame >= st_s[i].turn && st_hit(self);
 		if (st_s[i].turn && now - st_s[i].turn < len && now >= st_s[i].turn && !hit &&
 			(st_s[i].on_frame != now || DotProduct(st_s[i].dir, st_s[i].on_to) <= 0.3f) && !st_stalled(self, i, st_s[i].dir, bi->speed) && st_clear(self, st_s[i].dir))
 		{
@@ -315,6 +382,13 @@ void BOTLIB_SteadyRoute(edict_t *self)
 	bot_t *b = &self->bot;
 	const int nx = b->next_node, cur = b->current_node;
 	const int bits = BOTLIB_SteadyBits(self), i = st_idx(self);
+	if (i && (hd_bits(self) & 16) && self->groundentity && !self->waterlevel && b->state == BOT_MOVE_STATE_MOVE && !b->node_poi_holding && nx >= 0 &&
+		nx < numnodes && nx == b->goal_node && b->bi.speed > 0 && nodes[nx].type != NODE_LADDER_UP && nodes[nx].type != NODE_LADDER_DOWN &&
+		fabsf(nodes[nx].origin[2] - self->s.origin[2]) <= 24.f)
+	{
+		b->bi.speed = BOTLIB_HandArrive(self, nodes[nx].origin, b->bi.speed);
+		return;
+	}
 	if (!(bits & 48) || !i || !self->groundentity || b->touching_ladder || self->waterlevel > 0 || b->state != BOT_MOVE_STATE_MOVE ||
 		b->node_poi_holding || nx < 0 || nx >= numnodes || b->bi.speed <= 0)
 		return;
@@ -364,4 +438,81 @@ void BOTLIB_SteadyRoute(edict_t *self)
 	b->node_list_current = k + 1;
 	b->node_travel_time = 0;
 	VectorCopy(dir, b->bi.dir);
+}
+
+static float hd_rand(void)	// its own numbers: the game's stay as they are
+{
+	static unsigned n = 7;
+	n = n * 1664525u + 1013904223u;
+	return (n >> 8) / 16777216.f;
+}
+
+// The command's way in the world and back; PM_AirMove takes a third of the view's pitch
+static void hd_axes(const edict_t *self, const usercmd_t *c, vec3_t f, vec3_t r)
+{
+	const float yaw = DEG2RAD(SHORT2ANGLE((short)(c->angles[YAW] + self->client->ps.pmove.delta_angles[YAW])));
+	const float pitch = SHORT2ANGLE((short)(c->angles[PITCH] + self->client->ps.pmove.delta_angles[PITCH]));
+	const float cp = cosf(DEG2RAD(Q_clipf(pitch, -89.f, 89.f) / 3.f));
+	VectorSet(f, cosf(yaw) * cp, sinf(yaw) * cp, 0);
+	VectorSet(r, sinf(yaw), -cosf(yaw), 0);
+}
+
+static float hd_wish(const edict_t *self, const usercmd_t *c, vec3_t w)
+{
+	vec3_t f, r;
+	hd_axes(self, c, f, r);
+	VectorSet(w, f[0] * c->forwardmove + r[0] * c->sidemove, f[1] * c->forwardmove + r[1] * c->sidemove, 0);
+	return VectorNormalize(w);
+}
+
+static usercmd_t hd_cmd(const edict_t *self, const usercmd_t *c, const vec3_t dir, float speed)
+{
+	usercmd_t n = *c;
+	vec3_t f, r;
+	hd_axes(self, c, f, r);
+	n.forwardmove = (short)lroundf(speed * (dir[0] * f[0] + dir[1] * f[1]) / (f[0] * f[0] + f[1] * f[1]));
+	n.sidemove = (short)lroundf(speed * (dir[0] * r[0] + dir[1] * r[1]));
+	return n;
+}
+
+static qboolean hd_plain(edict_t *self, const usercmd_t *c)
+{
+	return self->groundentity && !self->waterlevel && !self->bot.touching_ladder && c->upmove <= 0 && !BOTLIB_GuardActed(self) &&
+		!BOTLIB_UplinkReplayActive(self) && !BOTLIB_StrafeJumpActive(self) && !BOTLIB_HopActive(self) && !BOTLIB_NadeHands(self);
+}
+
+void BOTLIB_HandCmd(edict_t *self, usercmd_t *ucmd)
+{
+	if (!(hd_bits(self) & 1) || !IS_ALIVE(self) || (teamplay->value && (!team_round_going || lights_camera_action > 0)) || !hd_plain(self, ucmd))
+		return;
+	vec3_t w, v = { self->velocity[0], self->velocity[1], 0 };
+	const float wl = fminf(hd_wish(self, ucmd, w), ucmd->upmove < 0 ? 100.f : 300.f), sp = VectorNormalize(v);
+	if (wl < 40.f || sp <= 100.f || DotProduct(w, v) >= -0.5f)
+		return;
+	// friction leaves rest, the command adds its own length: together the slow moment's speed and way
+	static const float q[] = { 28, 28, 46, 61, 76, 90, 104, 119, 135, 157, 157 };	// tenths of 40,000 turns of people
+	const float at = hd_rand() * 9.99f;
+	const int n0 = (int)at;
+	const float slow = fminf(q[n0] + (q[n0 + 1] - q[n0]) * (at - n0), wl);
+	const float rest = fmaxf(0.f, sp - 6.f * fmaxf(sp, 100.f) * ucmd->msec * 0.001f);
+	vec3_t side = { -v[1], v[0], 0 }, half;
+	const float lean = DotProduct(w, side);
+	if (fabsf(lean) > 0.1f ? lean < 0.f : hd_rand() < 0.5f)
+		VectorNegate(side, side);
+	VectorAdd(w, v, half);	// between the two ways; straight back leaves only the side
+	VectorMA(half, 0.2f, side, half);
+	VectorNormalize(half);
+	for (int k = slow > 80.f ? 0 : 1; k < 2; k++)	// round the side, or on the line
+	{
+		vec3_t a;
+		VectorScale(k ? w : half, k ? fminf(slow, 80.f) : slow, a);
+		VectorMA(a, -rest, v, a);
+		const float len = VectorNormalize(a);
+		const usercmd_t n = hd_cmd(self, ucmd, a, fminf(len, 300.f));
+		if (BOTLIB_GuardCanStop(self, &n))
+		{
+			*ucmd = n;
+			break;
+		}
+	}
 }

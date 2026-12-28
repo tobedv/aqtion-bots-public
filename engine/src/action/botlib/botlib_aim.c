@@ -5579,6 +5579,8 @@ qboolean BOTLIB_AIM_DodgeExec(edict_t* self, int dodge, float speed)
 	vec3_t yaw_only = { 0, self->s.angles[YAW], 0 };
 	AngleVectors(yaw_only, fwd, right, NULL);
 	dodge = BOTLIB_SteadyDodge(self, dodge);	// bot_steady 2
+	if ((dodge == INTENT_DODGE_LEFT || dodge == INTENT_DODGE_RIGHT) && BOTLIB_HandLegShut(self, 0))
+		return false;	// bot_hand 8: no room to either side
 	switch (dodge)
 	{
 	case INTENT_DODGE_LEFT: VectorNegate(right, dir); a->dodge_state = DODGE_STRAFE_L; break;
@@ -5618,6 +5620,11 @@ qboolean BOTLIB_AIM_DodgeExec(edict_t* self, int dodge, float speed)
 		BOTLIB_MvhLegFlip(self, dir);
 		if (BOTLIB_SteadyBits(self) & 2)
 			BOTLIB_SteadyFlip(self, true);
+	}
+	if ((a->dodge_state == DODGE_STRAFE_L || a->dodge_state == DODGE_STRAFE_R) && BOTLIB_HandLegShut(self, a->dodge_state == DODGE_STRAFE_L ? 1 : 2))
+	{
+		BOTLIB_SteadyDodgeOff(self);
+		return false;
 	}
 	VectorCopy(dir, self->bot.bi.dir);
 	self->bot.bi.speed = speed;
