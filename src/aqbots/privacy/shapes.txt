@@ -173,6 +173,7 @@ place-g8.tsv	ID MAP n:n+
 react-persona.tsv	ID n*2
 rifar.tsv	ID n
 roster.txt	ID*2 n*17
+snfirst.tsv	ID n
 vhead-2.tsv	lat n*15
 vhead-2.tsv	mq0 n*135
 vhead-2.tsv	p ID n*279

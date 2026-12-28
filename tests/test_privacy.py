@@ -112,6 +112,7 @@ def test_a_bots_folder_and_what_it_refuses(tmp_path):
     ("tables/5.6/empty.tsv", "p0003 e 0 1 0.1 0.2 0.7\n", "k3 e 0 1 0.1 0.2 0.7\n"),
     ("tables/5.6/loot.tsv", "p0003 0.84\n", "PlantedTwo 0.84\n"),
     ("tables/5.6/rifar.tsv", "p0003 1.154\n", "p0003 1.154 PlantedTwo\n"),
+    ("tables/5.6/snfirst.tsv", "p0003 0.470\n", "PlantedTwo 0.470\n"),
     ("tables/5.6/gapj/rooftops.gapj", "twice 28\nrim 28\nend\n", "rim PlantedTwo\nend\n"),
     ("tables/5.6/height/rooftops.hgt", "high 640\n" + "".join(f"{w} 1 -2 3 4 0.5\n" for w in ("keep", "lift", "go", "move")), "high 640\nkeep 1 2 3 4 PlantedTwo\n"),
     ("tables/5.6/height/rooftops.hgt", "high 640\n", "PlantedTwo 1 2 3 4 5\n"),

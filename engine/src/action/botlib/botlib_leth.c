@@ -265,13 +265,18 @@ static const float lift_tab[3][3] = { { 14.f, 12.f, 6.f }, { 8.f, 4.f, 2.f }, { 
 
 static float lb_lift(edict_t* self, int wc, float dist)
 {
-	static cvar_t *lift, *lift_b;
+	static cvar_t *lift, *lift_b, *sn, *sn_b;
 	if (!lift)
 	{
 		lift = gi.cvar("bot_aimlift", "0", 0);
 		lift_b = gi.cvar("bot_aimlift_b", "-1", 0);
+		sn = gi.cvar("bot_aimlift_sn", "-1", 0);	// the rifle's raise under 400 u instead of the table's, -1 = the table's
+		sn_b = gi.cvar("bot_aimlift_sn_b", "-1", 0);	// team 2's, -1 = the same
 	}
 	const float k = lift_b->value >= 0.f && self->client->resp.team == TEAM2 ? lift_b->value : lift->value;
+	const float s = sn_b->value >= 0.f && self->client->resp.team == TEAM2 ? sn_b->value : sn->value;
+	if (k > 0.f && wc == 1 && dist < 400.f && s >= 0.f)
+		return k * s;
 	return k > 0.f ? k * lift_tab[wc][dist < 400.f ? 0 : (dist < 1200.f ? 1 : 2)] : 0.f;
 }
 

@@ -3883,6 +3883,11 @@ qboolean BOTLIB_AIM_CanFire(edict_t* self)
 	qboolean r = BOTLIB_AIM_CanFireInner(self);
 	if (BOTLIB_PersBits())
 		r = BOTLIB_PersTrigger(self, r, &self->bot.aim.fire_why, self->bot.aim.dbg_off, self->bot.aim.dbg_hw);
+	if (r && BOTLIB_FirstHold(self))	// bot_snfirst
+	{
+		r = false;
+		self->bot.aim.fire_why = "first-sight";
+	}
 	if (BOTLIB_CloneXBits() & 1)
 		BOTLIB_CloneXFireNote(self, r);
 	self->bot.aim.tele_why = self->bot.aim.fire_why;

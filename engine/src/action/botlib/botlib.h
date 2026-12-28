@@ -1022,6 +1022,10 @@ qboolean BOTLIB_HabZoomed(edict_t *self);
 int BOTLIB_SteadyBits(const edict_t *self);								// bot_steady (botlib_steady.c): no turning round every frame, default 0
 void BOTLIB_SteadyReset(edict_t *self);
 void BOTLIB_SteadyMap(void);
+void BOTLIB_FirstReset(edict_t *self);									// bot_snfirst (botlib_first.c)
+void BOTLIB_FirstThink(edict_t *self);
+qboolean BOTLIB_FirstHold(edict_t *self);
+void BOTLIB_FirstShot(edict_t *self, edict_t *enemy);
 void BOTLIB_SteadyDodgeOff(edict_t *self);
 void BOTLIB_SteadyOwner(edict_t *self, int owner);
 qboolean BOTLIB_SteadyOutn(edict_t *self, const vec3_t left, float speed, const vec3_t to, const vec3_t side, qboolean hidden);

@@ -249,6 +249,7 @@ botlib_src = [
   'src/action/botlib/botlib_subcmd.c',
   'src/action/botlib/botlib_mvh.c',
   'src/action/botlib/botlib_steady.c',
+  'src/action/botlib/botlib_first.c',
   'src/action/botlib/botlib_airfb.c',
   'src/action/botlib/botlib_human.c',
   'src/action/botlib/botlib_stuck.c',

@@ -128,6 +128,7 @@ sight1
 sight2
 sightd
 sill
+snfirst.tsv
 snl
 snr
 spot

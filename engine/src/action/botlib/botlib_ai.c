@@ -7,6 +7,7 @@ void BOTLIB_Init(edict_t* self)
 	self->classname = "bot";
 	self->suicide_timeout = level.framenum + 15.0 * HZ;
 	BOTLIB_SteadyReset(self);
+	BOTLIB_FirstReset(self);
 
 	self->nav = NULL; //rekkie -- surface data
 
@@ -907,6 +908,7 @@ void BOTLIB_Think(edict_t* self)
 	BOTLIB_FindVisibleAllies(self); // Find visible allies
 	BOTLIB_Radio(self, &ucmd);
 	self->bot.see_enemies = BOTLIB_FindEnemy(self); // Find visible enemies
+	BOTLIB_FirstThink(self); // bot_snfirst: who is in the rifle's picture, and since when
 	BOTLIB_DrillThink(self); // bot_drill: off unless set
 	BOTLIB_AIM_Perceive(self); // Update the perception snapshot ring / engagement state
 	if (BOTLIB_GapThink(self))	// bot_gapj: the jump owns the frame, moves included

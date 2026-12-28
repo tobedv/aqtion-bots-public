@@ -2906,6 +2906,8 @@ void Sniper_Fire(edict_t* ent)
 
 
 	//If no reload, fire normally.
+	if (ent->is_bot)
+		BOTLIB_FirstShot(ent, ent->enemy);	// before the bullet: a hit may clear the enemy
 	fire_bullet_sniper(ent, start, forward, damage, kick, spread, spread, MOD_SNIPER);
 	Stats_AddShot(ent, MOD_SNIPER);
 
