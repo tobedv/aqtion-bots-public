@@ -72,6 +72,7 @@ int BOTLIB_SteadyBits(const edict_t *self)
 // 8 = dodge: a side leg that changes sides twice within 0.6 s has no room to either side: no side leg for 0.8 s
 // 16 = the last steps to the goal or to a gun on the floor get slower, so that the bot doesn't run over it and back
 // 256 = a jump up that doesn't land from here starts again from the take-off, once; 512 = "no progress" also beside a ladder brush
+// 4096 = the spray that runs on past a lost or killed enemy ends at a wall within 100 units, after its first 0.2 s
 static cvar_t *bot_hand, *bot_hand_b;
 static struct { int side, side_at, side_seen, shut, open_at; qboolean open; } hd_s[MAX_CLIENTS + 1];
 static struct { int node; float z; qboolean hole; vec3_t mid; } hl_s[MAX_CLIENTS + 1];
@@ -211,6 +212,12 @@ qboolean BOTLIB_HandJumpUp(const edict_t *self)
 		return ((bits | (int)fmaxf(bot_hand_b->value, 0.f)) & 256) != 0;
 	}
 	return (hd_bits(self) & 256) != 0;
+}
+
+// bit 4096: people fire into a near wall only for a moment (botlib_pers.c)
+qboolean BOTLIB_HandWallShot(const edict_t *self)
+{
+	return (hd_bits(self) & 4096) != 0;
 }
 
 // bit 512: no progress beside a ladder brush is noticed too, as long as there is ground under the bot

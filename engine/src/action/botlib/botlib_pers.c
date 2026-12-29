@@ -1155,6 +1155,27 @@ static void BOTLIB_LTailLoad(void)
 	gi.dprintf("BOTKTAIL: loss tails of %d personas from %s\n", n, lt_path);
 }
 
+// bot_hand 4096: more than 0.2 s into the spray and a wall within 100 units ahead. No other path of blind fire lacks a wall check
+static int nw_from[MAX_CLIENTS + 1], nw_last[MAX_CLIENTS + 1];
+static qboolean tail_at_wall(const edict_t *self, int cn)
+{
+	const int now = level.framenum;
+	if (!BOTLIB_HandWallShot(self))
+		return false;
+	if (now - nw_last[cn] > 1 || now < nw_last[cn])
+		nw_from[cn] = now;
+	nw_last[cn] = now;
+	if (now - nw_from[cn] < 2)
+		return false;
+	vec3_t eye, fwd, end;
+	VectorCopy(self->s.origin, eye);
+	eye[2] += self->viewheight;
+	AngleVectors(self->client->v_angle, fwd, NULL, NULL);
+	VectorMA(eye, 100.f, fwd, end);
+	trace_t tr = gi.trace(eye, NULL, NULL, end, (edict_t *)self, MASK_SHOT);
+	return tr.fraction < 1.f && !(tr.ent && tr.ent->client);
+}
+
 // after the command's buttons are set: arm, hold or end the run past a loss (bot_ktail 4)
 void BOTLIB_PersLossTail(edict_t *self, usercmd_t *ucmd)
 {
@@ -1239,7 +1260,7 @@ void BOTLIB_PersLossTail(edict_t *self, usercmd_t *ucmd)
 		stop = tr.ent && tr.ent->client && tr.ent != self && OnSameTeam(self, tr.ent);
 		lt_stat[5] += stop;
 	}
-	if (stop)
+	if (stop || tail_at_wall(self, cn))
 	{
 		lt_until[cn] = 0;
 		return;
@@ -1268,6 +1289,11 @@ qboolean BOTLIB_PersKillTail(edict_t *self)
 	const int rds = !cl ? 0 : cl->weapon == FindItemByNum(M4_NUM) ? cl->m4_rds : cl->mp5_rds;
 	if (!cl || !IS_ALIVE(self) || !kt_spray(self) || rds <= 0 || cl->bandaging || cl->weaponstate == WEAPON_RELOADING ||
 		(self->bot.see_enemies && self->enemy && IS_ALIVE(self->enemy)) || (teamplay->value && !team_round_going))
+	{
+		kt_until[cn] = 0;
+		return false;
+	}
+	if (tail_at_wall(self, cn))
 	{
 		kt_until[cn] = 0;
 		return false;

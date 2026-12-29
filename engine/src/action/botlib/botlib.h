@@ -1042,6 +1042,7 @@ float BOTLIB_HandReach(const edict_t *self);
 qboolean BOTLIB_HandAhead(const edict_t *self);
 qboolean BOTLIB_HandJumpUp(const edict_t *self);
 qboolean BOTLIB_HandLadderSide(const edict_t *self);
+qboolean BOTLIB_HandWallShot(const edict_t *self);
 usercmd_t BOTLIB_HandMove(const edict_t *self, const usercmd_t *c, const vec3_t dir, float speed);
 void BOTLIB_JumpUpFrame(void);
 void BOTLIB_JumpUpReset(edict_t *self);
