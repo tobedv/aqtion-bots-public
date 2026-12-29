@@ -1749,7 +1749,7 @@ void BOTLIB_LinkProgress(edict_t *self)
 
 	qboolean track = IS_ALIVE(self) && b->state == BOT_MOVE_STATE_MOVE && b->current_node != INVALID && b->next_node != INVALID &&
 		b->current_node < numnodes && b->next_node < numnodes && self->groundentity && self->waterlevel < 2 &&
-		!b->touching_ladder && b->stuck_wander_time <= 0 && !b->node_poi_holding && !(b->bi.actionflags & ACTION_HOLDPOS) &&
+		(!b->touching_ladder || BOTLIB_HandLadderSide(self)) && !BOTLIB_JumpUpActive(self) && b->stuck_wander_time <= 0 && !b->node_poi_holding && !(b->bi.actionflags & ACTION_HOLDPOS) &&
 		b->bi.speed >= 100.f && !(a->engaged && b->see_enemies) &&
 		nodes[b->next_node].type != NODE_LADDER && nodes[b->next_node].type != NODE_PLATFORM &&
 		nodes[b->next_node].type != NODE_TELEPORTER && nodes[b->current_node].type != NODE_LADDER &&

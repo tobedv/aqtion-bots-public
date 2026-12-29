@@ -387,7 +387,8 @@ static jump_cache_t *BOTLIB_PredictJumpCache(int from, int to)
 	return c;
 }
 
-static qboolean BOTLIB_PredictJumpLands(edict_t *self, int vi, float base_yaw, vec3_t target)
+// low: how far under the target the landing may be
+static qboolean jump_lands(edict_t *self, int vi, float base_yaw, vec3_t target, float low)
 {
 	const jump_variant_t *v = &jump_variants[vi];
 	usercmd_t cmds[2];
@@ -405,7 +406,7 @@ static qboolean BOTLIB_PredictJumpLands(edict_t *self, int vi, float base_yaw, v
 		BOTLIB_PredictSeq(self, dseq, dn, dn, BP_STOP_ON_HAZARD, 50.f, &dp);
 		if (dp.hazard || dp.water || dp.fell_out || !dp.ground)
 			return false;
-		return VectorDistanceXY(dp.origin, target) <= PRED_LAND_XY && fabsf(dp.origin[2] - target[2]) <= PRED_LAND_Z;
+		return VectorDistanceXY(dp.origin, target) <= PRED_LAND_XY && fabsf(dp.origin[2] - target[2]) <= PRED_LAND_Z && dp.origin[2] >= target[2] - low;
 	}
 	if (v->runup)
 	{
@@ -427,7 +428,12 @@ static qboolean BOTLIB_PredictJumpLands(edict_t *self, int vi, float base_yaw, v
 		v->runup ? 0.f : 50.f, &p);
 	if (!p.landed || p.hazard || p.water || p.fall_damage > 0)
 		return false;
-	return VectorDistanceXY(p.land_origin, target) <= PRED_LAND_XY && fabsf(p.land_origin[2] - target[2]) <= PRED_LAND_Z;
+	return VectorDistanceXY(p.land_origin, target) <= PRED_LAND_XY && fabsf(p.land_origin[2] - target[2]) <= PRED_LAND_Z && p.land_origin[2] >= target[2] - low;
+}
+
+static qboolean BOTLIB_PredictJumpLands(edict_t *self, int vi, float base_yaw, vec3_t target)
+{
+	return jump_lands(self, vi, base_yaw, target, PRED_LAND_Z);
 }
 
 // Up-link replay (#218): the per-frame usercmds the load-time sim validated, and
@@ -453,7 +459,7 @@ static char rp_map[MAX_QPATH];
 
 // Load time, no player: the same variant as BOTLIB_PredictJumpLands, run from a
 // standing node origin already at run speed toward the target.
-static qboolean BOTLIB_PredictJumpLandsFrom(const vec3_t start, int vi, const vec3_t target, rp_seq_t *rec)
+static qboolean jump_lands_from(const vec3_t start, int vi, const vec3_t target, rp_seq_t *rec, float speed, float low)
 {
 	const jump_variant_t *v = &jump_variants[vi];
 	float base_yaw = RAD2DEG(atan2f(target[1] - start[1], target[0] - start[0])), yaw = base_yaw + v->yaw_off;
@@ -475,8 +481,8 @@ static qboolean BOTLIB_PredictJumpLandsFrom(const vec3_t start, int vi, const ve
 	float r = DEG2RAD(base_yaw);
 	for (int i = 0; i < 3; i++)
 		pm.s.origin[i] = start[i] * 8;
-	pm.s.velocity[0] = cosf(r) * 280.f * 8;
-	pm.s.velocity[1] = sinf(r) * 280.f * 8;
+	pm.s.velocity[0] = cosf(r) * speed * 8;
+	pm.s.velocity[1] = sinf(r) * speed * 8;
 	pm.trace = BOTLIB_PredictTrace;
 	pm.pointcontents = gi.pointcontents;
 	pred_passent = NULL;
@@ -533,7 +539,7 @@ static qboolean BOTLIB_PredictJumpLandsFrom(const vec3_t start, int vi, const ve
 		{
 			landed = true;
 			// on the ground at the target after a jump: the run on past it does not matter
-			if (VectorDistanceXY(org, (float *)target) <= PRED_LAND_XY && fabsf(org[2] - target[2]) <= PRED_LAND_Z)
+			if (VectorDistanceXY(org, (float *)target) <= PRED_LAND_XY && fabsf(org[2] - target[2]) <= PRED_LAND_Z && org[2] >= target[2] - low)
 				return true;
 		}
 		prev_vz = vz;
@@ -546,7 +552,12 @@ static qboolean BOTLIB_PredictJumpLandsFrom(const vec3_t start, int vi, const ve
 		end[i] = pm.s.origin[i] * 0.125f;
 	if (pm.groundentity == NULL)
 		return false;
-	return VectorDistanceXY(end, (float *)target) <= PRED_LAND_XY && fabsf(end[2] - target[2]) <= PRED_LAND_Z;
+	return VectorDistanceXY(end, (float *)target) <= PRED_LAND_XY && fabsf(end[2] - target[2]) <= PRED_LAND_Z && end[2] >= target[2] - low;
+}
+
+static qboolean BOTLIB_PredictJumpLandsFrom(const vec3_t start, int vi, const vec3_t target, rp_seq_t *rec)
+{
+	return jump_lands_from(start, vi, target, rec, 280.f, PRED_LAND_Z);
 }
 
 qboolean BOTLIB_PredictJumpFromPoint(const vec3_t start, const vec3_t target, int *variant)
@@ -1227,7 +1238,7 @@ static qboolean rp_begin(edict_t *self, int from, int to)
 // Before the bot input becomes a usercmd: no other code adds jump boosts during a replay
 void BOTLIB_UplinkReplayPre(edict_t *self)
 {
-	if (BOTLIB_UplinkReplayActive(self))
+	if (BOTLIB_UplinkReplayActive(self) || BOTLIB_JumpUpActive(self))
 		self->bot.bi.actionflags &= ~(ACTION_JUMP | ACTION_BOXJUMP | ACTION_HOLDJUMP | ACTION_JUMPPAD | ACTION_CROUCH);
 }
 
@@ -2127,6 +2138,350 @@ void BOTLIB_PredictJumpReset(edict_t *self)
 	rp_run[ei].phase = RP_OFF;
 }
 
+// ---------------------------------------------------------------------------
+// bot_hand 256: a jump up that does not land from where the bot is. Most such links land from their node or from a
+// spot beside it, but bots run on to the wall and jump there blind. They get one jump on the run; then they go back to
+// the take-off that lands, once, and jump as forecast, or leave the link alone for JU_AVOID and take another way.
+// ---------------------------------------------------------------------------
+#define JU_RISE		20.f
+#define JU_LOW		18.f
+#define JU_SLOW		200.f	// a jump up from under this speed flies the forecast's commands
+#define JU_AVOID	45
+#define JU_MAX		4096
+enum { JU_OFF, JU_BACK, JU_GO };
+static struct { int from, to; vec3_t at; } ju_spot[JU_MAX];
+static int ju_num;
+static char ju_map[MAX_QPATH];
+typedef struct
+{
+	int from, to, last, phase, t0, fails, still, n, variant, want;
+	float z, yaw;
+	qboolean used;
+	vec3_t at;
+	int hard_from[2], hard_to[2], hard_until[2], drops, drops_until;
+} ju_t;
+static ju_t ju_s[MAX_EDICTS];
+static int ju_stat[6];	// back, go, up, blocked, goal dropped, too low
+
+static qboolean ju_floor(const vec3_t at, float up, vec3_t out)
+{
+	vec3_t a = { at[0], at[1], at[2] + up }, b = { at[0], at[1], at[2] - 48.f };
+	const trace_t t = gi.trace(a, tv(-16, -16, -24), tv(16, 16, 32), b, NULL, MASK_PLAYERSOLID & ~CONTENTS_MONSTER);
+	if (t.startsolid || t.fraction >= 1.f || t.plane.normal[2] < 0.7f)
+		return false;
+	VectorCopy(t.endpos, out);
+	out[2] += 0.125f;
+	return true;
+}
+
+// The first variant that lands from a stand, -1 = none
+static int ju_from(const vec3_t at, const vec3_t target)
+{
+	for (int i = 0; i < NUM_JUMP_VARIANTS; i++)
+		if (jump_lands_from(at, i, target, NULL, 0.f, JU_LOW))
+			return i;
+	return -1;
+}
+
+// Once a map: the nearest take-off to the node that lands from a stand
+static void ju_table(void)
+{
+	if (!numnodes || !strcmp(ju_map, level.mapname))
+		return;
+	Q_strlcpy(ju_map, level.mapname, sizeof(ju_map));
+	ju_num = 0;
+	const clock_t t0 = clock();
+	int links = 0;
+	for (int f = 0; f < numnodes; f++)
+		for (int l = 0; nodes[f].inuse && l < nodes[f].num_links && ju_num < JU_MAX; l++)
+		{
+			const int t = nodes[f].links[l].targetNode;
+			vec3_t base, at;
+			if (nodes[f].links[l].targetNodeType != NODE_JUMP || t < 0 || t >= numnodes || nodes[t].origin[2] - nodes[f].origin[2] <= JU_RISE)
+				continue;
+			links++;
+			if (!ju_floor(nodes[f].origin, 8.f, base))
+				continue;
+			qboolean ok = ju_from(base, nodes[t].origin) >= 0;
+			VectorCopy(base, at);
+			for (int r = 1; r <= 6 && !ok; r++)
+				for (int k = 0; k < 8 * r && !ok; k++)	// the ring of spots r steps out
+				{
+					const int side = k / (2 * r), o = k % (2 * r) - r, x = side == 0 ? o : side == 1 ? r : side == 2 ? -o : -r, y = side == 0 ? -r : side == 1 ? o : side == 2 ? r : -o;
+					const vec3_t p = { base[0] + x * 16.f, base[1] + y * 16.f, base[2] };
+					ok = ju_floor(p, 18.f, at) && fabsf(at[2] - base[2]) <= 24.f && BOTLIB_WalkableTo(base, at) && ju_from(at, nodes[t].origin) >= 0;
+				}
+			if (!ok)
+				continue;
+			ju_spot[ju_num].from = f;
+			ju_spot[ju_num].to = t;
+			VectorCopy(at, ju_spot[ju_num].at);
+			ju_num++;
+		}
+	Com_Printf("%s INFO: %s: %d of %d jumps up have a take-off that lands, %u ms\n", __func__, level.mapname, ju_num, links, (unsigned)((clock() - t0) * 1000 / CLOCKS_PER_SEC));
+}
+
+void BOTLIB_JumpUpReset(edict_t *self)
+{
+	memset(&ju_s[self - g_edicts], 0, sizeof(ju_s[0]));
+	if (BOTLIB_HandJumpUp(NULL))
+		ju_table();
+}
+
+qboolean BOTLIB_JumpUpActive(const edict_t *self)
+{
+	return ju_s[self - g_edicts].phase != JU_OFF;
+}
+
+qboolean BOTLIB_JumpUpAvoided(const edict_t *ent, int from, int to)
+{
+	const ju_t *u = &ju_s[ent - g_edicts];
+	for (int i = 0; i < 2; i++)
+		if (u->hard_until[i] > level.framenum && u->hard_from[i] == from && u->hard_to[i] == to)
+			return true;
+	return false;
+}
+
+static void ju_block(edict_t *self, ju_t *u, const char *why)
+{
+	bot_t *b = &self->bot;
+	u->phase = JU_OFF;
+	if (b->current_node != u->from || b->next_node != u->to)
+		return;
+	const int k = u->hard_until[0] > u->hard_until[1];
+	u->hard_from[k] = u->from;
+	u->hard_to[k] = u->to;
+	u->hard_until[k] = level.framenum + JU_AVOID * HZ;
+	ju_stat[3]++;
+	BOTLIB_LinkBlock(self, JU_AVOID, why);
+	if (b->current_node != u->from || b->next_node != u->to)
+		return;
+	// the way still begins here: another goal. Twice, or a pit with this one way out would hold the bot
+	if (u->drops_until < level.framenum)
+		u->drops = 0;
+	u->drops_until = level.framenum + JU_AVOID * HZ;
+	if (++u->drops > 2)
+		return;
+	ju_stat[4]++;
+	b->goal_node = INVALID;
+	b->next_node = INVALID;
+	b->node_list_count = 0;
+	b->state = BOT_MOVE_STATE_NAV;
+}
+
+// The bot is beside or under the place the jump starts from: the plan is wrong, not the link
+static void ju_low(edict_t *self, ju_t *u)
+{
+	bot_t *b = &self->bot;
+	ju_stat[5]++;
+	if (bot_debug->value)
+		gi.dprintf("%s JUMP UP LOW link %d -> %d at [%.0f %.0f %.0f]\n", self->client->pers.netname, u->from, u->to, self->s.origin[0], self->s.origin[1], self->s.origin[2]);
+	b->goal_node = b->current_node = b->next_node = INVALID;
+	b->node_list_count = 0;
+	b->node_travel_time = 0;
+	b->state = BOT_MOVE_STATE_NAV;
+	u->from = u->to = INVALID;
+}
+
+// Running straight to the take-off ends there, on the floor
+static qboolean ju_way(edict_t *self, const vec3_t at)
+{
+	const float d = hypotf(at[0] - self->s.origin[0], at[1] - self->s.origin[1]);
+	usercmd_t c;
+	bot_predict_t p;
+	if (d < 24.f)
+		return true;
+	BOTLIB_PredictCmd(self, &c, RAD2DEG(atan2f(at[1] - self->s.origin[1], at[0] - self->s.origin[0])), SPEED_RUN, 0, 0);
+	BOTLIB_PredictSeq(self, &c, 1, (int)(d * HZ / 300.f) + 1, BP_IGNORE_PLAYERS, 0, &p);
+	return p.ground && !p.hazard && !p.water && p.fall_damage <= 0 && fabsf(p.origin[2] - at[2]) <= 24.f && hypotf(at[0] - p.origin[0], at[1] - p.origin[1]) < 40.f;
+}
+
+static int ju_search(edict_t *self, float yaw, vec3_t target)
+{
+	for (int i = 0; i < NUM_JUMP_VARIANTS; i++)
+		if (jump_lands(self, i, yaw, target, JU_LOW))
+			return i;
+	return -1;
+}
+
+// -1: as without the bit; 0: no jump now; 1: the one jump on the run
+static int ju_link(edict_t *self, int from, int to)
+{
+	ju_t *u = &ju_s[self - g_edicts];
+	if (u->phase == JU_GO && !self->groundentity)
+		return 0;	// the route may be a link on by now, the jump is not over
+	if (!BOTLIB_HandJumpUp(self) || nodes[to].origin[2] - nodes[from].origin[2] <= JU_RISE || self->bot.see_enemies || self->client->leg_damage || BOTLIB_JumpUpAvoided(self, from, to))
+	{
+		u->phase = JU_OFF;
+		return -1;
+	}
+	const float z = self->s.origin[2], speed = hypotf(self->velocity[0], self->velocity[1]);
+	if (u->from != from || u->to != to || level.framenum - u->last > 2 * HZ || level.framenum < u->last)
+	{
+		u->from = from;
+		u->to = to;
+		u->phase = JU_OFF;
+		u->fails = u->still = 0;
+		u->used = false;
+		u->z = z;
+	}
+	else if (level.framenum - u->last > 2)	// down again after a jump
+	{
+		u->fails = z > u->z + 8.f ? 0 : u->fails + 1;
+		u->z = fmaxf(u->z, z);
+	}
+	u->last = level.framenum;
+	if (u->phase)
+		return 0;
+	u->still = speed < 60.f ? u->still + 1 : 0;
+	vec3_t target;
+	VectorCopy(nodes[to].origin, target);
+	const float dxy = VectorDistanceXY(self->s.origin, target);
+	const int k = dxy > PRED_JUMP_MAXDIST ? -1 : ju_search(self, RAD2DEG(atan2f(target[1] - self->s.origin[1], target[0] - self->s.origin[0])), target);
+	if (u->fails < 2 && u->still < 5 && k >= 0)
+	{
+		if (speed < JU_SLOW && self->groundentity && !jump_variants[k].runup)
+		{
+			// slow, the way in the air decides where it lands: fly the forecast's commands
+			u->yaw = RAD2DEG(atan2f(target[1] - self->s.origin[1], target[0] - self->s.origin[0])) + jump_variants[k].yaw_off;
+			u->variant = k;
+			u->phase = JU_GO;
+			u->n = 0;
+			ju_stat[1]++;
+			return 0;
+		}
+		jump_cache_t *c = BOTLIB_PredictJumpCache(from, to);
+		c->variant = k;
+		c->frame = level.framenum ? level.framenum : 1;
+		return -1;
+	}
+	if (!u->fails && u->still < 3)
+	{
+		if (speed < 60.f || dxy > PRED_JUMP_MAXDIST)
+			return 0;
+		if (!BOTLIB_MoveTune() || !pred_gap_deadly(self, target))
+			return 1;
+		BOTLIB_LinkBlock(self, 45, "NO SAFE JUMP");
+		return 0;
+	}
+	if (!u->used)
+		for (int i = 0; i < ju_num; i++)
+			if (ju_spot[i].from == from && ju_spot[i].to == to)
+			{
+				u->used = true;
+				if (z < ju_spot[i].at[2] - JU_LOW)
+				{
+					ju_low(self, u);
+					return 0;
+				}
+				if (!ju_way(self, ju_spot[i].at))
+					break;
+				VectorCopy(ju_spot[i].at, u->at);
+				u->phase = JU_BACK;
+				u->t0 = level.framenum;
+				ju_stat[0]++;
+				return 0;
+			}
+	ju_block(self, u, "JUMP UP");
+	return 0;
+}
+
+// The last word on the command while the bot goes back and jumps
+qboolean BOTLIB_JumpUpCmd(edict_t *self, usercmd_t *ucmd)
+{
+	ju_t *u = &ju_s[self - g_edicts];
+	if (u->want == level.framenum && !u->phase && ucmd->upmove < 0 && self->groundentity && !BOTLIB_GuardActed(self))
+	{
+		// a jump that lands was turned into a crouch beside the wall
+		const trace_t t = gi.trace(self->s.origin, self->mins, tv(16, 16, 32), self->s.origin, self, MASK_PLAYERSOLID);
+		if (!t.startsolid)
+		{
+			ucmd->upmove = SPEED_RUN;
+			self->velocity[2] += BOTLIB_SubJumpBoost(), BOTLIB_SubBoostMark(self);
+		}
+		return false;
+	}
+	if (!u->phase)
+		return false;
+	if (!IS_ALIVE(self) || ((self->bot.current_node != u->from || self->bot.next_node != u->to) && (u->phase != JU_GO || self->groundentity)) || self->bot.see_enemies || self->waterlevel || self->bot.touching_ladder ||
+		self->client->leg_damage || (u->phase == JU_BACK && level.framenum - u->last > 2))
+	{
+		if (u->phase == JU_GO && self->bot.current_node == u->to)
+			ju_stat[2]++;
+		u->phase = JU_OFF;
+		return false;
+	}
+	const float *target = nodes[u->to].origin;
+	if (u->phase == JU_BACK)
+	{
+		vec3_t d = { u->at[0] - self->s.origin[0], u->at[1] - self->s.origin[1], 0 }, v = { self->velocity[0], self->velocity[1], 0 }, a;
+		const float dist = VectorNormalize(d), sp = VectorNormalize(v);
+		if (level.framenum - u->t0 > (int)(1.5f * HZ))
+		{
+			ju_block(self, u, "JUMP UP BACK");
+			return false;
+		}
+		if (dist > 8.f || sp > 40.f || !self->groundentity)
+		{
+			const float rest = fmaxf(0.f, sp - 6.f * fmaxf(sp, 100.f) * ucmd->msec * 0.001f);
+			VectorScale(d, fminf(dist * 8.f, 250.f), a);
+			VectorMA(a, -rest, v, a);
+			const float len = VectorNormalize(a);
+			*ucmd = BOTLIB_HandMove(self, ucmd, a, fminf(len, 300.f));
+			ucmd->upmove = 0;
+			return true;
+		}
+		u->yaw = RAD2DEG(atan2f(target[1] - self->s.origin[1], target[0] - self->s.origin[0]));
+		u->variant = ju_from(self->s.origin, target);
+		if (u->variant < 0)
+		{
+			ju_block(self, u, "JUMP UP NO LANDING");
+			return false;
+		}
+		u->yaw += jump_variants[u->variant].yaw_off;
+		u->phase = JU_GO;
+		u->n = 0;
+		ju_stat[1]++;
+	}
+	const jump_variant_t *v = &jump_variants[u->variant];
+	if (u->n == v->runup + 1 && self->groundentity)
+	{
+		u->phase = JU_OFF;	// a guard took the jump out: from here it is another one
+		return false;
+	}
+	if (u->n > v->runup + 1 && self->groundentity && (!v->dj || self->s.origin[2] >= target[2] - JU_LOW || u->n > (int)(1.8f * HZ)))
+	{
+		if (self->s.origin[2] >= target[2] - JU_LOW)
+		{
+			ju_stat[2]++;
+			u->phase = JU_OFF;
+		}
+		else
+			ju_block(self, u, "JUMP UP MISS");
+		return false;
+	}
+	if (u->n > 2 * HZ)
+	{
+		u->phase = JU_OFF;
+		return false;
+	}
+	// the commands of the forecast
+	const float r = DEG2RAD(u->yaw);
+	*ucmd = BOTLIB_HandMove(self, ucmd, tv(cosf(r), sinf(r), 0), SPEED_RUN);
+	ucmd->upmove = (v->dj ? u->n == v->runup || u->n >= v->runup + v->dj : u->n >= v->runup) ? SPEED_RUN : 0;
+	if (v->duck && u->n > v->runup && !self->groundentity && self->velocity[2] <= 0)
+		ucmd->upmove = -SPEED_RUN;
+	if (u->n == 0 && !v->runup)
+		self->velocity[2] += BOTLIB_SubJumpBoost(), BOTLIB_SubBoostMark(self);
+	u->n++;
+	return true;
+}
+
+void BOTLIB_JumpUpStats(void)
+{
+	Com_Printf("JUMPUP back %d go %d up %d blocked %d goals dropped %d low %d\n", ju_stat[0], ju_stat[1], ju_stat[2], ju_stat[3], ju_stat[4], ju_stat[5]);
+}
+
 // Returns true when ACTION_JUMP should be set now; may rotate bi.dir.
 qboolean BOTLIB_PredictJumpLink(edict_t *self, int from, int to)
 {
@@ -2160,6 +2515,9 @@ qboolean BOTLIB_PredictJumpLink(edict_t *self, int from, int to)
 		if (hr >= 0)
 			return hr == 1;
 	}
+	const int ju = uplink ? -1 : ju_link(self, from, to);
+	if (ju >= 0)
+		return ju == 1;
 	vec3_t takeoff;
 	int to_variant = -1;
 	qboolean has_to = uplink && BOTLIB_UplinkTakeoff(from, to, takeoff, &to_variant);
@@ -2288,6 +2646,8 @@ qboolean BOTLIB_PredictJumpLink(edict_t *self, int from, int to)
 			return false;
 	}
 	runup_since[ei] = 0;
+	if (!uplink && ju_s[ei].last == level.framenum)
+		ju_s[ei].want = level.framenum;
 	return true;
 }
 

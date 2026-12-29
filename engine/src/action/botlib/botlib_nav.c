@@ -2901,7 +2901,7 @@ qboolean BOTLIB_DijkstraPath(edict_t* ent, int from, int to, qboolean path_rando
 			if (ent && BOTLIB_ClimbNotForTeam(ent, n, t))
 				continue;
 			// This bot just failed to make progress along this link
-			if (ent && BOTLIB_LinkAvoided(ent, n, t))
+			if (ent && (BOTLIB_LinkAvoided(ent, n, t) || BOTLIB_JumpUpAvoided(ent, n, t)))
 				cost *= BOTLIB_LadderStallAvoided(ent, n, t) ? 1000.0f : 30.0f;
 			// Random routes: jitter link costs instead of skipping links
 			if (path_randomization && t != to)

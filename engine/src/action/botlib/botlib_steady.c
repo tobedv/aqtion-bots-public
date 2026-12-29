@@ -71,8 +71,10 @@ int BOTLIB_SteadyBits(const edict_t *self)
 // 4 = a new goal behind a running bot waits one decision (a second), unless an enemy is in sight, near or hitting
 // 8 = dodge: a side leg that changes sides twice within 0.6 s has no room to either side: no side leg for 0.8 s
 // 16 = the last steps to the goal or to a gun on the floor get slower, so that the bot doesn't run over it and back
+// 256 = a jump up that doesn't land from here starts again from the take-off, once; 512 = "no progress" also beside a ladder brush
 static cvar_t *bot_hand, *bot_hand_b;
 static struct { int side, side_at, side_seen, shut, open_at; qboolean open; } hd_s[MAX_CLIENTS + 1];
+static struct { int node; float z; qboolean hole; vec3_t mid; } hl_s[MAX_CLIENTS + 1];
 
 static int hd_bits(const edict_t *self)
 {
@@ -200,6 +202,23 @@ qboolean BOTLIB_HandAhead(const edict_t *self)
 	return (hd_bits(self) & 128) != 0;
 }
 
+// bit 256: a jump up that does not land from here (botlib_predict.c). NULL: does either team have it
+qboolean BOTLIB_HandJumpUp(const edict_t *self)
+{
+	if (!self)
+	{
+		const int bits = hd_bits(g_edicts);	// sets bot_hand_b on the first call
+		return ((bits | (int)fmaxf(bot_hand_b->value, 0.f)) & 256) != 0;
+	}
+	return (hd_bits(self) & 256) != 0;
+}
+
+// bit 512: no progress beside a ladder brush is noticed too, as long as there is ground under the bot
+qboolean BOTLIB_HandLadderSide(const edict_t *self)
+{
+	return (hd_bits(self) & 512) != 0;
+}
+
 void BOTLIB_SteadyReset(edict_t *self)
 {
 	const int i = (int)(self - g_edicts);
@@ -207,6 +226,8 @@ void BOTLIB_SteadyReset(edict_t *self)
 	{
 		memset(&st_s[i], 0, sizeof(st_s[i]));
 		memset(&hd_s[i], 0, sizeof(hd_s[i]));
+		BOTLIB_JumpUpReset(self);
+		hl_s[i].node = INVALID;	// node numbers mean another place on the next map
 	}
 }
 
@@ -215,8 +236,11 @@ static void st_stats(void)
 	if (level.framenum >= st_next || st_next > level.framenum + 60 * HZ)
 	{
 		if (st_next && bot_debug->value)
+		{
+			BOTLIB_JumpUpStats();
 			gi.dprintf("STEADY outn moves %lu held %lu waits %lu | legs kept %lu flipped %lu | turns kept %lu | cover waits %lu | points passed %lu\n",
 				st_n[0], st_n[1], st_n[2], st_n[3], st_n[4], st_n[5], st_n[6], st_n[7]);
+		}
 		memset(st_n, 0, sizeof(st_n));
 		st_next = level.framenum + 60 * HZ;
 	}
@@ -552,6 +576,11 @@ static usercmd_t hd_cmd(const edict_t *self, const usercmd_t *c, const vec3_t di
 	return n;
 }
 
+usercmd_t BOTLIB_HandMove(const edict_t *self, const usercmd_t *c, const vec3_t dir, float speed)
+{
+	return hd_cmd(self, c, dir, speed);
+}
+
 static int hd_link(int a, int c)
 {
 	for (int l = 0; l < nodes[a].num_links; l++)
@@ -582,7 +611,6 @@ static qboolean hd_plain(edict_t *self, const usercmd_t *c, qboolean *line)
 // x -48..-19, node -48), and bots that aim there step past it to and fro. The middle of the open floor is the aim
 #define HL_N 11
 #define HL_STEP 8.f
-static struct { int node; float z; qboolean hole; vec3_t mid; } hl_s[MAX_CLIENTS + 1];
 
 static qboolean hl_find(edict_t *self, int node, vec3_t mid)
 {
@@ -660,7 +688,8 @@ static qboolean hl_cmd(edict_t *self, usercmd_t *ucmd)
 void BOTLIB_HandCmd(edict_t *self, usercmd_t *ucmd)
 {
 	qboolean line;
-	if (!IS_ALIVE(self) || (teamplay->value && (!team_round_going || lights_camera_action > 0)) || ((hd_bits(self) & 32) && hl_cmd(self, ucmd)))
+	if (!IS_ALIVE(self) || (teamplay->value && (!team_round_going || lights_camera_action > 0)) || ((hd_bits(self) & 256) && BOTLIB_JumpUpCmd(self, ucmd)) ||
+		((hd_bits(self) & 32) && hl_cmd(self, ucmd)))
 		return;
 	if (!(hd_bits(self) & 1) || !hd_plain(self, ucmd, &line))
 		return;
