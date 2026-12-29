@@ -1598,6 +1598,10 @@ static void G_RunFrameInner (void)
 	Portal_Scores();
 	Portal_Life();
 	Portal_ReportFrame();
+#ifndef NO_BOTS
+	if (bot_enable->value)
+		BOTLIB_JumpUpFrame();
+#endif
 
 	// exit intermissions
 	if (level.intermission_exit)

@@ -599,6 +599,7 @@ void TELE_OwnFlush(edict_t *self)
 	if (slot < 0 || slot >= MAX_CLIENTS || !TELE_OwnOn() || !self->client || self->deadflag != DEAD_NO || self->health <= 0 ||
 		level.intermission_framenum || !tele_on())
 		return;
+	const qboolean vsrc_only = ((int)bot_tele_own->value & 4) != 0;	// the look target's source alone, the other fields are many more bytes
 	for (int k = 0; k < TOWN_NUM; k++)
 	{
 		const char *v = tele.own_cur[slot][k] ? tele.own_cur[slot][k] : "-";
@@ -607,6 +608,8 @@ void TELE_OwnFlush(edict_t *self)
 		if (old == v || (old && !strcmp(old, v)))
 			continue;
 		tele.own_last[slot][k] = v;
+		if (vsrc_only && k != TOWN_VSRC)
+			continue;
 		tele_row("own", slot, -1, "", tele_own_field[k], v, 0, self->health);
 	}
 }

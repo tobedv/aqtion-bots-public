@@ -385,10 +385,11 @@ static qboolean tac_parse(const char *filename)
 	}
 	fclose(f);
 	// R sorts by cell then group (the group sits after the cell key)
-	qsort(tac_r, tac_nr, sizeof(tac_rrec_t), tac_rec_cmp);
-	qsort(tac_s, tac_ns, sizeof(tac_cell_t), tac_rec_cmp);
-	qsort(tac_d, tac_nd, sizeof(tac_drec_t), tac_rec_cmp);
-	qsort(tac_k, tac_nk, sizeof(tac_krec_t), tac_rec_cmp);
+	// a list without rows is NULL, which qsort must not get
+	if (tac_nr) qsort(tac_r, tac_nr, sizeof(tac_rrec_t), tac_rec_cmp);
+	if (tac_ns) qsort(tac_s, tac_ns, sizeof(tac_cell_t), tac_rec_cmp);
+	if (tac_nd) qsort(tac_d, tac_nd, sizeof(tac_drec_t), tac_rec_cmp);
+	if (tac_nk) qsort(tac_k, tac_nk, sizeof(tac_krec_t), tac_rec_cmp);
 	return tac_ngroups > 0 && tac_nr > 0;
 }
 

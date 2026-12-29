@@ -2148,10 +2148,14 @@ void BOTLIB_PredictJumpReset(edict_t *self)
 #define JU_SLOW		200.f	// a jump up from under this speed flies the forecast's commands
 #define JU_AVOID	45
 #define JU_MAX		4096
+#define JU_SPOTS	169	// 6 rings
+#define JU_ALONE	40	// ms a frame while no person is in the game
+#define JU_SLICE	8	// ms a frame; the last spot goes over it, by under 2 ms on the live server
 enum { JU_OFF, JU_BACK, JU_GO };
 static struct { int from, to; vec3_t at; } ju_spot[JU_MAX];
 static int ju_num;
 static char ju_map[MAX_QPATH];
+static struct { int from, link, spot, links, frame, slices; qboolean done; clock_t sum, max; } ju_at;	// how far the table is
 typedef struct
 {
 	int from, to, last, phase, t0, fails, still, n, variant, want;
@@ -2183,49 +2187,126 @@ static int ju_from(const vec3_t at, const vec3_t target)
 	return -1;
 }
 
-// Once a map: the nearest take-off to the node that lands from a stand
-static void ju_table(void)
+// The spots round a node, nearest ring first: 0 = the node's own floor, then 8 * r spots r steps out
+static qboolean ju_try(const vec3_t base, const vec3_t target, int n, vec3_t at)
 {
-	if (!numnodes || !strcmp(ju_map, level.mapname))
+	int r = 1;
+	if (!n)
+	{
+		VectorCopy(base, at);
+		return ju_from(at, target) >= 0;
+	}
+	for (n--; n >= 8 * r; r++)
+		n -= 8 * r;
+	const int side = n / (2 * r), o = n % (2 * r) - r, x = side == 0 ? o : side == 1 ? r : side == 2 ? -o : -r, y = side == 0 ? -r : side == 1 ? o : side == 2 ? r : -o;
+	const vec3_t p = { base[0] + x * 16.f, base[1] + y * 16.f, base[2] };
+	return ju_floor(p, 18.f, at) && fabsf(at[2] - base[2]) <= 24.f && BOTLIB_WalkableTo(base, at) && ju_from(at, target) >= 0;
+}
+
+static void ju_slice(clock_t t0)
+{
+	const clock_t t = clock() - t0;
+	ju_at.sum += t;
+	if (t > ju_at.max)
+		ju_at.max = t;
+}
+
+// Once a map: the nearest take-off to the node that lands from a stand. It takes up to 2 s on the live server, so it goes
+// on from where it stopped until ms have passed, 0 = to the end
+static void ju_table(int ms)
+{
+	if (!numnodes || (ju_at.done && !strcmp(ju_map, level.mapname)))
 		return;
-	Q_strlcpy(ju_map, level.mapname, sizeof(ju_map));
-	ju_num = 0;
-	const clock_t t0 = clock();
-	int links = 0;
-	for (int f = 0; f < numnodes; f++)
-		for (int l = 0; nodes[f].inuse && l < nodes[f].num_links && ju_num < JU_MAX; l++)
+	if (strcmp(ju_map, level.mapname) || level.framenum < ju_at.frame)
+	{
+		Q_strlcpy(ju_map, level.mapname, sizeof(ju_map));
+		memset(&ju_at, 0, sizeof(ju_at));
+		ju_num = 0;
+	}
+	const clock_t t0 = clock(), end = t0 + (clock_t)ms * CLOCKS_PER_SEC / 1000;
+	ju_at.frame = level.framenum;
+	ju_at.slices++;
+	for (; ju_at.from < numnodes; ju_at.from++, ju_at.link = 0)
+		for (; nodes[ju_at.from].inuse && ju_at.link < nodes[ju_at.from].num_links && ju_num < JU_MAX; ju_at.link++, ju_at.spot = 0)
 		{
-			const int t = nodes[f].links[l].targetNode;
+			const int f = ju_at.from, t = nodes[f].links[ju_at.link].targetNode;
 			vec3_t base, at;
-			if (nodes[f].links[l].targetNodeType != NODE_JUMP || t < 0 || t >= numnodes || nodes[t].origin[2] - nodes[f].origin[2] <= JU_RISE)
+			if (nodes[f].links[ju_at.link].targetNodeType != NODE_JUMP || t < 0 || t >= numnodes || nodes[t].origin[2] - nodes[f].origin[2] <= JU_RISE)
 				continue;
-			links++;
+			if (!ju_at.spot)
+				ju_at.links++;
 			if (!ju_floor(nodes[f].origin, 8.f, base))
 				continue;
-			qboolean ok = ju_from(base, nodes[t].origin) >= 0;
-			VectorCopy(base, at);
-			for (int r = 1; r <= 6 && !ok; r++)
-				for (int k = 0; k < 8 * r && !ok; k++)	// the ring of spots r steps out
+			qboolean ok = false;
+			while (!ok && ju_at.spot < JU_SPOTS)
+			{
+				ok = ju_try(base, nodes[t].origin, ju_at.spot++, at);
+				if (!ok && ju_at.spot < JU_SPOTS && ms && clock() >= end)
 				{
-					const int side = k / (2 * r), o = k % (2 * r) - r, x = side == 0 ? o : side == 1 ? r : side == 2 ? -o : -r, y = side == 0 ? -r : side == 1 ? o : side == 2 ? r : -o;
-					const vec3_t p = { base[0] + x * 16.f, base[1] + y * 16.f, base[2] };
-					ok = ju_floor(p, 18.f, at) && fabsf(at[2] - base[2]) <= 24.f && BOTLIB_WalkableTo(base, at) && ju_from(at, nodes[t].origin) >= 0;
+					ju_slice(t0);
+					return;
 				}
-			if (!ok)
-				continue;
-			ju_spot[ju_num].from = f;
-			ju_spot[ju_num].to = t;
-			VectorCopy(at, ju_spot[ju_num].at);
-			ju_num++;
+			}
+			if (ok)
+			{
+				ju_spot[ju_num].from = f;
+				ju_spot[ju_num].to = t;
+				VectorCopy(at, ju_spot[ju_num].at);
+				ju_num++;
+			}
+			if (ms && clock() >= end)
+			{
+				ju_at.link++;
+				ju_at.spot = 0;
+				ju_slice(t0);
+				return;
+			}
 		}
-	Com_Printf("%s INFO: %s: %d of %d jumps up have a take-off that lands, %u ms\n", __func__, level.mapname, ju_num, links, (unsigned)((clock() - t0) * 1000 / CLOCKS_PER_SEC));
+	ju_slice(t0);
+	ju_at.done = true;
+	Com_Printf("%s INFO: %s: %d of %d jumps up have a take-off that lands, %u ms in %d frames, longest %u ms\n", __func__, level.mapname, ju_num, ju_at.links,
+		(unsigned)(ju_at.sum * 1000 / CLOCKS_PER_SEC), ju_at.slices, (unsigned)(ju_at.max * 1000 / CLOCKS_PER_SEC));
+}
+
+static qboolean ju_playing(void)
+{
+	return !teamplay->value || lights_camera_action || team_round_going;
+}
+
+static qboolean ju_person(void)
+{
+	for (int i = 1; i <= game.maxclients; i++)
+	{
+		const edict_t *e = &g_edicts[i];
+		if (e->inuse && e->client && e->client->pers.connected && !e->client->pers.mvdspec && !e->is_bot)
+			return true;
+	}
+	return false;
+}
+
+// Every frame, before the bots think: the table grows while nobody plays, what is left when the lights begin comes at once
+void BOTLIB_JumpUpFrame(void)
+{
+	if ((ju_at.done && !strcmp(ju_map, level.mapname)) || !BOTLIB_HandJumpUp(NULL))
+		return;
+	if (!ju_playing())
+	{
+		ju_table(ju_person() ? JU_SLICE : JU_ALONE);
+		return;
+	}
+	for (int i = 1; i <= game.maxclients; i++)
+		if (g_edicts[i].inuse && g_edicts[i].is_bot)
+		{
+			ju_table(0);
+			return;
+		}
 }
 
 void BOTLIB_JumpUpReset(edict_t *self)
 {
 	memset(&ju_s[self - g_edicts], 0, sizeof(ju_s[0]));
-	if (BOTLIB_HandJumpUp(NULL))
-		ju_table();
+	if (ju_playing() && BOTLIB_HandJumpUp(NULL))
+		ju_table(0);
 }
 
 qboolean BOTLIB_JumpUpActive(const edict_t *self)
