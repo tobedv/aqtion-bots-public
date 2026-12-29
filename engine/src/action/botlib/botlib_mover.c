@@ -571,10 +571,11 @@ static void fd_legs(edict_t *self, const bot_intent_input_t *in, bot_intent_t *o
 			d = fabsf(lat) > 60.f ? (lat > 0.f ? INTENT_DODGE_RIGHT : INTENT_DODGE_LEFT) : random() < 0.5f ? INTENT_DODGE_LEFT : INTENT_DODGE_RIGHT;
 		}
 		if (fd_side(d) && fd_side(was))
-			d = random() < 0.25f ? was : was == INTENT_DODGE_LEFT ? INTENT_DODGE_RIGHT : INTENT_DODGE_LEFT;
+			d = random() < (BOTLIB_HandQuick(self) ? 0.1f : 0.25f) ? was : was == INTENT_DODGE_LEFT ? INTENT_DODGE_RIGHT : INTENT_DODGE_LEFT;
 		fd[cn].dir = d;
 		fd[cn].start = now;
-		fd[cn].until = now + (fd_side(d) && t ? fd_frames(t[2]) : left > 1 ? left : fd_other());
+		const int len = fd_side(d) && t ? fd_frames(t[2]) : left > 1 ? left : fd_other();
+		fd[cn].until = now + (fd_side(d) ? BOTLIB_HandLeg(self, len) : len);
 	}
 	fd[cn].last = now;
 	out->dodge = fd[cn].dir;
@@ -641,7 +642,9 @@ static void fd_outcome(edict_t *self, int cn, int out)
 		return;
 	const int p = self->bot.skill.persona;
 	fd[cn].dir = went;
-	fd[cn].until = now + (fd_side(went) && (fd_bits(self) & FD_OWN) && p > 0 && p <= MV_MAXP && fd_has[p] ? fd_frames(fd_tab[p][2]) : fd_side(went) ? fd_other() : (int)((0.2f + 0.2f * random()) * HZ));
+	fd[cn].until = now + (fd_side(went) ? BOTLIB_HandLeg(self, (fd_bits(self) & FD_OWN) && p > 0 && p <= MV_MAXP && fd_has[p] ? fd_frames(fd_tab[p][2]) : fd_other()) : (int)((0.2f + 0.2f * random()) * HZ));
+	if (!went && BOTLIB_HandLegShut(self, 0) && BOTLIB_HandQuick(self))
+		fd[cn].until = now + 1;	// bot_hand 2: the pause is the route's stretch, no second one after it
 	self->bot.director.dodge = went;
 	self->bot.director.dodge_until = fd[cn].until;
 }

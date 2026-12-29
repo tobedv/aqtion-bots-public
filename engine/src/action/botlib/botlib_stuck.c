@@ -2187,7 +2187,7 @@ typedef struct
 {
 	int node;
 	qboolean found, active;
-	float yaw;
+	float yaw, lip;
 } ladderback_t;
 static ladderback_t ladderback_st[MAX_EDICTS];
 static int ladderback_starts, ladderback_grabs, laddercatch_steers;
@@ -2264,6 +2264,7 @@ void BOTLIB_LadderBack(edict_t *self, usercmd_t *ucmd)
 				ucmd->forwardmove = ucmd->sidemove = 0;
 			return;
 		}
+		st->lip = self->s.origin[2];
 		if (!st->active)
 		{
 			st->active = true;
@@ -2300,7 +2301,8 @@ void BOTLIB_LadderBack(edict_t *self, usercmd_t *ucmd)
 	}
 
 	// Off the lip: hold the rungs. The climb itself runs on OnLadder, which reads s.angles
-	VectorMA(self->s.origin, LADDERBACK_REACH, face, end);
+	const float reach = st->active ? BOTLIB_HandReach(self) : LADDERBACK_REACH;
+	VectorMA(self->s.origin, reach, face, end);
 	trace_t tr = gi.trace(self->s.origin, self->mins, self->maxs, end, self, MASK_PLAYERSOLID);
 	if (self->velocity[2] < -250.f)
 		return;
@@ -2309,7 +2311,8 @@ void BOTLIB_LadderBack(edict_t *self, usercmd_t *ucmd)
 		// bot_laddercatch (#409): the drop went off beside the rungs (tokyo 1794's are a 16 u strip the hull only meets at the
 		// rung's own xy; an overshoot of 6 u along the lip missed it). Close on the rung's xy, from where ladderback_face hit them.
 		const float off = VectorDistanceXY(self->s.origin, nodes[next].origin);
-		if (!bot_laddercatch->value || off > LADDERBACK_REACH + 16.f)
+		const qboolean slide = !bot_laddercatch->value && reach > LADDERBACK_REACH && self->s.origin[2] < st->lip - 4.f;
+		if ((!bot_laddercatch->value && !slide) || off > LADDERBACK_REACH + 16.f)
 			return;
 		float vx = (nodes[next].origin[0] - self->s.origin[0]) * HZ, vy = (nodes[next].origin[1] - self->s.origin[1]) * HZ;
 		const float v = sqrtf(vx * vx + vy * vy);
@@ -2320,7 +2323,7 @@ void BOTLIB_LadderBack(edict_t *self, usercmd_t *ucmd)
 		}
 		self->velocity[0] = vx;
 		self->velocity[1] = vy;
-		if (self->velocity[2] < -100.f)
+		if (self->velocity[2] < -100.f && !slide)
 			self->velocity[2] = -100.f;
 		self->s.angles[YAW] = yaw;
 		ucmd->angles[YAW] = ANGLE2SHORT(yaw);
@@ -2342,9 +2345,9 @@ void BOTLIB_LadderBack(edict_t *self, usercmd_t *ucmd)
 		st->active = false;
 		ladderback_grabs++;
 		if (bot_debug->value)
-			gi.dprintf("%s LADDERBACK ent %d grab at [%.0f %.0f %.0f] gap %.1f vz %.0f\n", self->client->pers.netname, (int)(self - g_edicts), self->s.origin[0], self->s.origin[1], self->s.origin[2], tr.fraction * LADDERBACK_REACH, self->velocity[2]);
+			gi.dprintf("%s LADDERBACK ent %d grab at [%.0f %.0f %.0f] gap %.1f vz %.0f\n", self->client->pers.netname, (int)(self - g_edicts), self->s.origin[0], self->s.origin[1], self->s.origin[2], tr.fraction * reach, self->velocity[2]);
 	}
-	const float gap = tr.fraction * LADDERBACK_REACH;
+	const float gap = tr.fraction * reach;
 	self->s.angles[YAW] = yaw;
 	ucmd->angles[YAW] = ANGLE2SHORT(yaw);
 	ucmd->angles[PITCH] = 0;
@@ -3637,11 +3640,11 @@ static const char *fall_guard(edict_t *self, usercmd_t *ucmd, int *dmg_out)
 }
 
 static int guard_acted_frame[MAX_EDICTS];
-// This command and the slide after it cost nothing, and the bot can still stop after one frame of it
+// This command and the slide after it cost nothing, and after one frame of it the bot can still stop on the floor it stands on
 qboolean BOTLIB_GuardCanStop(edict_t *self, const usercmd_t *ucmd)
 {
 	vec3_t land;
-	return guard_eval(self, ucmd, 0.7f, land) <= 0 && guard_eval_ex(self, ucmd, 0.7f, land, true) <= 0;
+	return guard_eval(self, ucmd, 0.7f, land) <= 0 && guard_eval_ex(self, ucmd, 0.7f, land, true) <= 0 && land[2] >= self->s.origin[2] - 26.f;
 }
 
 qboolean BOTLIB_GuardActed(const edict_t *self)

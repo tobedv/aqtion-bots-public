@@ -66,10 +66,13 @@ int BOTLIB_SteadyBits(const edict_t *self)
 // bot_hand (bits, default 0 = off): the last word on the finished command. A bot sends one command of 100 ms, so a turn round takes it
 // from 300 u/s one way to 180 the other within a frame; a person's keys take about 0.15 s, with a slow moment in between.
 // 1 = a turn round at speed goes through that slow moment, at people's speeds: slow ones on the line, faster ones round the side
+// 2 = dodge at people's rhythm with floor all round: side legs 0.2 s shorter, the same side again one time in ten, bit 8 only for
+//     changes within 0.3 s and its pause 0.2 s. Beside an edge bit 8's own numbers stay
+// 4 = a new goal behind a running bot waits one decision (a second), unless an enemy is in sight, near or hitting
 // 8 = dodge: a side leg that changes sides twice within 0.6 s has no room to either side: no side leg for 0.8 s
 // 16 = the last steps to the goal or to a gun on the floor get slower, so that the bot doesn't run over it and back
 static cvar_t *bot_hand, *bot_hand_b;
-static struct { int side, side_at, side_seen, shut; } hd_s[MAX_CLIENTS + 1];
+static struct { int side, side_at, side_seen, shut, open_at; qboolean open; } hd_s[MAX_CLIENTS + 1];
 
 static int hd_bits(const edict_t *self)
 {
@@ -79,6 +82,45 @@ static int hd_bits(const edict_t *self)
 		bot_hand_b = gi.cvar("bot_hand_b", "-1", 0);	// team 2's value in a match of one side against the other
 	}
 	return (int)(bot_hand_b->value >= 0.f && self->client && self->client->resp.team == TEAM2 ? bot_hand_b->value : bot_hand->value);
+}
+
+// Plain walking: dry floor that doesn't move, no ladder, no lift or jump upwards
+static qboolean hd_floor(const edict_t *self)
+{
+	return self->groundentity && VectorEmpty(self->groundentity->velocity) && !self->waterlevel && !self->bot.touching_ladder && self->velocity[2] < 100.f;
+}
+
+// No edge within 128 u: a step down of 48 u is still floor, a wall ends the look
+static qboolean hd_open(edict_t *self)
+{
+	for (int k = 0; k < 8; k++)
+	{
+		const float x = cosf(k * (float)M_PI / 4.f), y = sinf(k * (float)M_PI / 4.f);
+		for (int far = 64; far <= 128; far += 64)
+		{
+			vec3_t to = { self->s.origin[0] + x * far, self->s.origin[1] + y * far, self->s.origin[2] }, down;
+			trace_t tr = gi.trace(self->s.origin, NULL, NULL, to, self, MASK_PLAYERSOLID);
+			if (tr.fraction < 1.f)
+				break;
+			VectorSet(down, to[0], to[1], to[2] - 72.f);
+			if (gi.trace(to, NULL, NULL, down, self, MASK_PLAYERSOLID).fraction >= 1.f)
+				return false;
+		}
+	}
+	return true;
+}
+
+qboolean BOTLIB_HandQuick(edict_t *self)
+{
+	const int i = (int)(self - g_edicts);
+	if (!(hd_bits(self) & 2) || i <= 0 || i > MAX_CLIENTS)
+		return false;
+	if (hd_s[i].open_at != level.framenum + 1)
+	{
+		hd_s[i].open = hd_open(self);
+		hd_s[i].open_at = level.framenum + 1;	// 0 = never looked
+	}
+	return hd_s[i].open;
 }
 
 // side 0 asks, 1 and 2 tell which way the leg goes now
@@ -98,12 +140,31 @@ qboolean BOTLIB_HandLegShut(edict_t *self, int side)
 	hd_s[i].side_seen = now;
 	if (hd_s[i].side == side)
 		return false;
-	const qboolean again = hd_s[i].side && hd_s[i].side_at && now - hd_s[i].side_at < (6 * HZ) / 10;
+	const qboolean again = hd_s[i].side && hd_s[i].side_at && now - hd_s[i].side_at < (6 * HZ) / 10 &&
+		(now - hd_s[i].side_at < (3 * HZ) / 10 || !BOTLIB_HandQuick(self));
 	hd_s[i].side_at = hd_s[i].side ? now : 0;
 	hd_s[i].side = side;
 	if (again)
-		hd_s[i].shut = now + (8 * HZ) / 10;
+		hd_s[i].shut = now + (BOTLIB_HandQuick(self) ? 2 : 8) * HZ / 10;
 	return again;
+}
+
+int BOTLIB_HandLeg(edict_t *self, int frames)
+{
+	return BOTLIB_HandQuick(self) ? max(2 * HZ / 10, frames - 2 * HZ / 10) : frames;
+}
+
+// A new goal lies behind and the way under way still leads on
+qboolean BOTLIB_HandKeep(edict_t *self, const float *to)
+{
+	const bot_t *b = &self->bot;
+	const int nx = b->next_node, hit = b->aim.last_hit_frame;
+	if (!(hd_bits(self) & 4) || !hd_floor(self) || b->stuck_wander_time > 0 || (hit > 0 && level.framenum - hit < HZ) || nx < 0 || nx >= numnodes)
+		return false;
+	vec3_t v = { self->velocity[0], self->velocity[1], 0 }, d = { to[0] - self->s.origin[0], to[1] - self->s.origin[1], 0 };
+	vec3_t n = { nodes[nx].origin[0] - self->s.origin[0], nodes[nx].origin[1] - self->s.origin[1], 0 };
+	VectorNormalize(n);
+	return VectorNormalize(v) > 150.f && VectorNormalize(d) > 64.f && DotProduct(v, d) < -0.5f && DotProduct(v, n) > 0.f;
 }
 
 // The speed for the last steps: half the way that is left in a frame, never under a slow walk
@@ -125,11 +186,22 @@ static int st_idx(const edict_t *self)
 	return i;
 }
 
+// bit 64: how far a bot that backed over a ladder's lip reaches for the rungs. It walks 10 u a frame, so the last step
+// on the floor left it 17 to 27 u off them by chance; past 24 it fell the whole ladder (187city 1619->1618). Beside a narrow
+// ladder (rcity 2651->2650) it slides back over the rung once its feet are under the lip
+float BOTLIB_HandReach(const edict_t *self)
+{
+	return hd_bits(self) & 64 ? 40.f : 24.f;
+}
+
 void BOTLIB_SteadyReset(edict_t *self)
 {
 	const int i = (int)(self - g_edicts);
 	if (i > 0 && i <= MAX_CLIENTS)
+	{
 		memset(&st_s[i], 0, sizeof(st_s[i]));
+		memset(&hd_s[i], 0, sizeof(hd_s[i]));
+	}
 }
 
 static void st_stats(void)
@@ -382,9 +454,8 @@ void BOTLIB_SteadyRoute(edict_t *self)
 	bot_t *b = &self->bot;
 	const int nx = b->next_node, cur = b->current_node;
 	const int bits = BOTLIB_SteadyBits(self), i = st_idx(self);
-	if (i && (hd_bits(self) & 16) && self->groundentity && !self->waterlevel && b->state == BOT_MOVE_STATE_MOVE && !b->node_poi_holding && nx >= 0 &&
-		nx < numnodes && nx == b->goal_node && b->bi.speed > 0 && nodes[nx].type != NODE_LADDER_UP && nodes[nx].type != NODE_LADDER_DOWN &&
-		fabsf(nodes[nx].origin[2] - self->s.origin[2]) <= 24.f)
+	if (i && (hd_bits(self) & 16) && hd_floor(self) && b->state == BOT_MOVE_STATE_MOVE && !b->node_poi_holding && nx >= 0 &&
+		nx < numnodes && nx == b->goal_node && b->bi.speed > 0 && (cur == nx || st_plain(cur, nx)) && fabsf(nodes[nx].origin[2] - self->s.origin[2]) <= 24.f)
 	{
 		b->bi.speed = BOTLIB_HandArrive(self, nodes[nx].origin, b->bi.speed);
 		return;
@@ -475,18 +546,39 @@ static usercmd_t hd_cmd(const edict_t *self, const usercmd_t *c, const vec3_t di
 	return n;
 }
 
-static qboolean hd_plain(edict_t *self, const usercmd_t *c)
+static int hd_link(int a, int c)
 {
-	return self->groundentity && !self->waterlevel && !self->bot.touching_ladder && c->upmove <= 0 && !BOTLIB_GuardActed(self) &&
+	for (int l = 0; l < nodes[a].num_links; l++)
+		if (nodes[a].links[l].targetNode == c)
+			return nodes[a].links[l].targetNodeType;
+	return INVALID;
+}
+
+// line: beside a drop, where the slow moment has no room to the side
+static qboolean hd_plain(edict_t *self, const usercmd_t *c, qboolean *line)
+{
+	const int cur = self->bot.current_node, nx = self->bot.next_node;
+	*line = false;
+	// the last steps before a jump, ladder or lift are the path's own
+	if (cur >= 0 && nx >= 0 && nx < numnodes && nx != cur && !st_plain(cur, nx) &&
+		hypotf(nodes[nx].origin[0] - self->s.origin[0], nodes[nx].origin[1] - self->s.origin[1]) < 64.f)
+	{
+		const int t = hd_link(cur, nx);
+		if (nodes[nx].type != NODE_MOVE || (t != NODE_STAND_DROP && t != NODE_CROUCH_DROP && t != NODE_UNSAFE_DROP))
+			return false;
+		*line = true;
+	}
+	return hd_floor(self) && c->upmove == 0 && !(self->client->ps.pmove.pm_flags & PMF_DUCKED) && !BOTLIB_GuardActed(self) &&
 		!BOTLIB_UplinkReplayActive(self) && !BOTLIB_StrafeJumpActive(self) && !BOTLIB_HopActive(self) && !BOTLIB_NadeHands(self);
 }
 
 void BOTLIB_HandCmd(edict_t *self, usercmd_t *ucmd)
 {
-	if (!(hd_bits(self) & 1) || !IS_ALIVE(self) || (teamplay->value && (!team_round_going || lights_camera_action > 0)) || !hd_plain(self, ucmd))
+	qboolean line;
+	if (!(hd_bits(self) & 1) || !IS_ALIVE(self) || (teamplay->value && (!team_round_going || lights_camera_action > 0)) || !hd_plain(self, ucmd, &line))
 		return;
 	vec3_t w, v = { self->velocity[0], self->velocity[1], 0 };
-	const float wl = fminf(hd_wish(self, ucmd, w), ucmd->upmove < 0 ? 100.f : 300.f), sp = VectorNormalize(v);
+	const float wl = fminf(hd_wish(self, ucmd, w), 300.f), sp = VectorNormalize(v);
 	if (wl < 40.f || sp <= 100.f || DotProduct(w, v) >= -0.5f)
 		return;
 	// friction leaves rest, the command adds its own length: together the slow moment's speed and way
@@ -502,7 +594,7 @@ void BOTLIB_HandCmd(edict_t *self, usercmd_t *ucmd)
 	VectorAdd(w, v, half);	// between the two ways; straight back leaves only the side
 	VectorMA(half, 0.2f, side, half);
 	VectorNormalize(half);
-	for (int k = slow > 80.f ? 0 : 1; k < 2; k++)	// round the side, or on the line
+	for (int k = slow > 80.f && !line ? 0 : 1; k < 2; k++)	// round the side, or on the line
 	{
 		vec3_t a;
 		VectorScale(k ? w : half, k ? fminf(slow, 80.f) : slow, a);

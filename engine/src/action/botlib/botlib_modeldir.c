@@ -55,6 +55,7 @@ typedef struct
 	qboolean has_decision;
 	qboolean route_pending;		// one path search per tick across all bots: the rest wait for the next
 	int hop_until;				// sample: a draw of hop stands until its chain has started, or this
+	int keep_until;				// bot_hand 4: a route back was put off once, until this sample
 	vec3_t route_target;
 	unsigned char los[MAX_BOTS];	// enemy slot: in sight at the last look
 	int los_turn;
@@ -6900,6 +6901,14 @@ void BOTLIB_ModelDirect(edict_t *self, const bot_intent_input_t *in, bot_intent_
 				const qboolean reach_new = reach_route && self->bot.goal_node != rch.node[sl->rc_zone];
 				sl->route_pending = (chain_end || !route_agrees(self, in, sl->route_target) || (laning && sl->lane_route) || (cdgo && sl->cd_route) || post_new || reach_new || adv_new || reroute || lifted) &&
 					!(in->chain_active && bot_model_chain->value && !chain_end);
+				const qboolean must = reach_route || cdgo || adv_new || open_route || laning || reroute || lifted || chain_end || row.t < 0.f;
+				const qboolean kept = frame < sl->keep_until + 2 && frame >= sl->keep_until - BM_COMMIT_SAMPLES;
+				if (sl->route_pending && !must && !kept && in->has_path && !in->needs_goal && in->goal_dist > 64.f && !in->enemy_visible && !row.vis_n && !row.heard &&
+					BOTLIB_HandKeep(self, sl->route_target))
+				{
+					sl->keep_until = frame + BM_COMMIT_SAMPLES;
+					sl->route_pending = false;
+				}
 				if (sl->route_pending)
 					sl->adv_route = false;
 				if (cdgo)
