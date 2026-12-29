@@ -3386,6 +3386,25 @@ void BOTLIB_SinkExitPrint(void)
 		level.mapname, links, tries, climbs, exits, sh_backs, sh_holds, sh_gos, sh_aborts, sh_blocks);
 }
 
+// The path's next link but one is a drop the path takes for harmless, and this move lands where it leads
+static qboolean guard_drop_ahead(edict_t *self, int dmg, const vec3_t land)
+{
+	const bot_t *b = &self->bot;
+	if (!BOTLIB_HandAhead(self) || dmg > 10 || b->see_enemies || b->aim.engaged || VectorDistanceXY(self->s.origin, nodes[b->next_node].origin) > 96.f)
+		return false;
+	for (int i = 0; i + 1 < b->node_list_count && i + 1 < MAX_NODELIST; i++)
+		if (b->node_list[i] == b->next_node)
+		{
+			const int to = b->node_list[i + 1];
+			if (to < 0 || to >= numnodes || to == b->next_node)
+				return false;
+			const int lt = fall_link_type(b->next_node, to);
+			return (lt == NODE_STAND_DROP || lt == NODE_CROUCH_DROP) && BOTLIB_PDropLink(b->next_node, to) < 0 && !BOTLIB_NAV_CountdownLink(b->next_node, to) &&
+				self->s.origin[2] - nodes[to].origin[2] <= 231.f && VectorDistanceXY(land, nodes[to].origin) < 128.f && fabsf(land[2] - nodes[to].origin[2]) < 64.f;
+		}
+	return false;
+}
+
 static const char *fall_guard(edict_t *self, usercmd_t *ucmd, int *dmg_out)
 {
 	static int stat_veto, stat_log[MAX_EDICTS];
@@ -3522,6 +3541,8 @@ static const char *fall_guard(edict_t *self, usercmd_t *ucmd, int *dmg_out)
 	if (drop_link && VectorDistanceXY(land, nodes[b->next_node].origin) < 128.0f && fabsf(land[2] - nodes[b->next_node].origin[2]) < 64.0f &&
 		!BOTLIB_NAV_CountdownLink(b->current_node, b->next_node))
 		return "drop-link-ok";
+	if (ground && node_ok && !drop_link && ucmd->upmove <= 0 && guard_drop_ahead(self, dmg, land))
+		return "drop-ahead-ok";
 	stat_veto++;
 	if (bot_debug->value && level.framenum - stat_log[self - g_edicts] >= 2 * HZ)
 	{
@@ -3663,7 +3684,7 @@ void BOTLIB_FallGuard(edict_t *self, usercmd_t *ucmd)
 	const char *why = fall_guard(self, ucmd, &dmg);
 	// bot_subcmd 131072: the guard stopped, braked or steered this frame's move (anything but a safe or skipped verdict)
 	guard_acted_frame[self - g_edicts] = (strncmp(why, "safe", 4) && strncmp(why, "skip", 4) && strcmp(why, "off") && strcmp(why, "air-kept") &&
-		strcmp(why, "drop-link-ok") && strcmp(why, "hit-air-kept")) ? level.framenum : -1;
+		strcmp(why, "drop-link-ok") && strcmp(why, "drop-ahead-ok") && strcmp(why, "hit-air-kept")) ? level.framenum : -1;
 	if (guard_acted_frame[self - g_edicts] == level.framenum)
 		BOTLIB_ClimbOff(self);
 	if (bot_debug->value)

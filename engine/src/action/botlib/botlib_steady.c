@@ -194,6 +194,12 @@ float BOTLIB_HandReach(const edict_t *self)
 	return hd_bits(self) & 64 ? 40.f : 24.f;
 }
 
+// bit 128: the last steps to a planned drop are part of it (the guard takes 205 u for a hurt, the path 231)
+qboolean BOTLIB_HandAhead(const edict_t *self)
+{
+	return (hd_bits(self) & 128) != 0;
+}
+
 void BOTLIB_SteadyReset(edict_t *self)
 {
 	const int i = (int)(self - g_edicts);
@@ -572,10 +578,91 @@ static qboolean hd_plain(edict_t *self, const usercmd_t *c, qboolean *line)
 		!BOTLIB_UplinkReplayActive(self) && !BOTLIB_StrafeJumpActive(self) && !BOTLIB_HopActive(self) && !BOTLIB_NadeHands(self);
 }
 
+// bit 32: a drop through a hole in the floor. The node below can sit under the hole's corner (urban 536->547: hole
+// x -48..-19, node -48), and bots that aim there step past it to and fro. The middle of the open floor is the aim
+#define HL_N 11
+#define HL_STEP 8.f
+static struct { int node; float z; qboolean hole; vec3_t mid; } hl_s[MAX_CLIENTS + 1];
+
+static qboolean hl_find(edict_t *self, int node, vec3_t mid)
+{
+	qboolean open[HL_N][HL_N];
+	const float *at = nodes[node].origin, z = self->s.origin[2];
+	const int half = HL_N / 2, mask = CONTENTS_SOLID | CONTENTS_PLAYERCLIP | CONTENTS_WINDOW;
+	int best = 999, bx = 0, by = 0;
+	for (int x = 0; x < HL_N; x++)
+		for (int y = 0; y < HL_N; y++)
+		{
+			vec3_t a = { at[0] + (x - half) * HL_STEP, at[1] + (y - half) * HL_STEP, z + 1.f }, b;
+			VectorCopy(a, b);
+			b[2] = z - 40.f;
+			const trace_t tr = gi.trace(a, self->mins, self->maxs, b, self, mask);
+			open[x][y] = !tr.startsolid && tr.fraction >= 1.f;
+			const int d = abs(x - half) + abs(y - half);
+			if (open[x][y] && d < best)
+				best = d, bx = x, by = y;
+		}
+	if (best > 3)
+		return false;
+	int qx[HL_N * HL_N], qy[HL_N * HL_N], n = 1, sx = 0, sy = 0;
+	qx[0] = bx, qy[0] = by, open[bx][by] = false;
+	for (int i = 0; i < n; i++)
+	{
+		const int x = qx[i], y = qy[i];
+		if (x == 0 || y == 0 || x == HL_N - 1 || y == HL_N - 1)
+			return false;	// a ledge, not a hole
+		sx += x, sy += y;
+		static const int dx[] = { 1, -1, 0, 0 }, dy[] = { 0, 0, 1, -1 };
+		for (int k = 0; k < 4; k++)
+			if (open[x + dx[k]][y + dy[k]])
+			{
+				open[x + dx[k]][y + dy[k]] = false;
+				qx[n] = x + dx[k], qy[n] = y + dy[k], n++;
+			}
+	}
+	VectorSet(mid, at[0] + ((float)sx / n - half) * HL_STEP, at[1] + ((float)sy / n - half) * HL_STEP, z);
+	return true;
+}
+
+static qboolean hl_cmd(edict_t *self, usercmd_t *ucmd)
+{
+	const int cur = self->bot.current_node, nx = self->bot.next_node, i = st_idx(self);
+	if (!i || cur < 0 || nx < 0 || cur >= numnodes || nx >= numnodes || cur == nx || self->bot.see_enemies || self->bot.aim.engaged ||
+		self->bot.state != BOT_MOVE_STATE_MOVE || nodes[nx].type != NODE_MOVE || nodes[nx].origin[2] > self->s.origin[2] - 40.f ||
+		hypotf(nodes[nx].origin[0] - self->s.origin[0], nodes[nx].origin[1] - self->s.origin[1]) > 64.f || !hd_floor(self) || BOTLIB_GuardActed(self) ||
+		BOTLIB_UplinkReplayActive(self) || BOTLIB_StrafeJumpActive(self) || BOTLIB_HopActive(self) || BOTLIB_NadeHands(self))
+		return false;
+	const int t = hd_link(cur, nx);
+	if (t != NODE_STAND_DROP && t != NODE_CROUCH_DROP)
+		return false;
+	if (hl_s[i].node != nx || fabsf(hl_s[i].z - self->s.origin[2]) > 4.f)
+	{
+		hl_s[i].node = nx;
+		hl_s[i].z = self->s.origin[2];
+		hl_s[i].hole = hl_find(self, nx, hl_s[i].mid);
+		if (hl_s[i].hole && bot_debug->value)
+			gi.dprintf("%s HANDHOLE link %d->%d node [%.0f %.0f] middle [%.0f %.0f]\n", self->client->pers.netname, cur, nx,
+				nodes[nx].origin[0], nodes[nx].origin[1], hl_s[i].mid[0], hl_s[i].mid[1]);
+	}
+	if (!hl_s[i].hole)
+		return false;
+	vec3_t d = { hl_s[i].mid[0] - self->s.origin[0], hl_s[i].mid[1] - self->s.origin[1], 0 }, v = { self->velocity[0], self->velocity[1], 0 }, a;
+	const float dist = VectorNormalize(d), sp = VectorNormalize(v);
+	const float rest = fmaxf(0.f, sp - 6.f * fmaxf(sp, 100.f) * ucmd->msec * 0.001f);
+	VectorScale(d, fminf(dist * 10.f, 200.f), a);
+	VectorMA(a, -rest, v, a);
+	const float len = VectorNormalize(a);
+	*ucmd = hd_cmd(self, ucmd, a, fminf(len, 300.f));
+	ucmd->upmove = 0;
+	return true;
+}
+
 void BOTLIB_HandCmd(edict_t *self, usercmd_t *ucmd)
 {
 	qboolean line;
-	if (!(hd_bits(self) & 1) || !IS_ALIVE(self) || (teamplay->value && (!team_round_going || lights_camera_action > 0)) || !hd_plain(self, ucmd, &line))
+	if (!IS_ALIVE(self) || (teamplay->value && (!team_round_going || lights_camera_action > 0)) || ((hd_bits(self) & 32) && hl_cmd(self, ucmd)))
+		return;
+	if (!(hd_bits(self) & 1) || !hd_plain(self, ucmd, &line))
 		return;
 	vec3_t w, v = { self->velocity[0], self->velocity[1], 0 };
 	const float wl = fminf(hd_wish(self, ucmd, w), 300.f), sp = VectorNormalize(v);

@@ -1039,6 +1039,7 @@ void BOTLIB_HandCmd(edict_t *self, usercmd_t *ucmd);						// bot_hand (botlib_st
 qboolean BOTLIB_HandLegShut(edict_t *self, int side);
 int BOTLIB_HandLeg(edict_t *self, int frames);
 float BOTLIB_HandReach(const edict_t *self);
+qboolean BOTLIB_HandAhead(const edict_t *self);
 qboolean BOTLIB_HandQuick(edict_t *self);
 qboolean BOTLIB_HandKeep(edict_t *self, const float *to);
 float BOTLIB_HandArrive(edict_t *self, const float *at, float speed);
