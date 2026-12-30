@@ -72,10 +72,13 @@ int BOTLIB_SteadyBits(const edict_t *self)
 // 8 = dodge: a side leg that changes sides twice within 0.6 s has no room to either side: no side leg for 0.8 s
 // 16 = the last steps to the goal or to a gun on the floor get slower, so that the bot doesn't run over it and back
 // 256 = a jump up that doesn't land from here starts again from the take-off, once; 512 = "no progress" also beside a ladder brush
+// 8192 = floor all round: every change of the way takes the time a person's keys take. A person's 8 ms commands need .1 to .2 s for a
+//        start, a stop, a corner or a turn round, one command of 100 ms does it at once (300 u/s within a tenth)
 // 4096 = the spray that runs on past a lost or killed enemy ends at a wall within 100 units, after its first 0.2 s
-static cvar_t *bot_hand, *bot_hand_b;
+static cvar_t *bot_hand, *bot_hand_b, *bot_hand_gap, *bot_hand_room, *bot_hand_sharp;
 static struct { int side, side_at, side_seen, shut, open_at; qboolean open; } hd_s[MAX_CLIENTS + 1];
 static struct { int node; float z; qboolean hole; vec3_t mid; } hl_s[MAX_CLIENTS + 1];
+static struct { vec3_t v, out, w; int frame, seen; float gap; } he_s[MAX_CLIENTS + 1];
 
 static int hd_bits(const edict_t *self)
 {
@@ -83,6 +86,9 @@ static int hd_bits(const edict_t *self)
 	{
 		bot_hand = gi.cvar("bot_hand", "0", 0);
 		bot_hand_b = gi.cvar("bot_hand_b", "-1", 0);	// team 2's value in a match of one side against the other
+		bot_hand_room = gi.cvar("bot_hand_room", "128", 0);	// bit 8192: no edge within this
+		bot_hand_gap = gi.cvar("bot_hand_gap", "0", 0);	// bit 8192: most seconds between the two keys of a turn round
+		bot_hand_sharp = gi.cvar("bot_hand_sharp", "0", 0);	// bit 8192: changes under this many u/s stay as they were; below 0 only out of a fight
 	}
 	return (int)(bot_hand_b->value >= 0.f && self->client && self->client->resp.team == TEAM2 ? bot_hand_b->value : bot_hand->value);
 }
@@ -93,13 +99,13 @@ static qboolean hd_floor(const edict_t *self)
 	return self->groundentity && VectorEmpty(self->groundentity->velocity) && !self->waterlevel && !self->bot.touching_ladder && self->velocity[2] < 100.f;
 }
 
-// No edge within 128 u: a step down of 48 u is still floor, a wall ends the look
-static qboolean hd_open(edict_t *self)
+// No edge within r: a step down of 48 u is still floor, a wall ends the look
+static qboolean hd_open(edict_t *self, int r)
 {
 	for (int k = 0; k < 8; k++)
 	{
 		const float x = cosf(k * (float)M_PI / 4.f), y = sinf(k * (float)M_PI / 4.f);
-		for (int far = 64; far <= 128; far += 64)
+		for (int far = r / 2; far <= r; far += r / 2)
 		{
 			vec3_t to = { self->s.origin[0] + x * far, self->s.origin[1] + y * far, self->s.origin[2] }, down;
 			trace_t tr = gi.trace(self->s.origin, NULL, NULL, to, self, MASK_PLAYERSOLID);
@@ -113,17 +119,20 @@ static qboolean hd_open(edict_t *self)
 	return true;
 }
 
-qboolean BOTLIB_HandQuick(edict_t *self)
+static qboolean hd_room(edict_t *self, int i)
 {
-	const int i = (int)(self - g_edicts);
-	if (!(hd_bits(self) & 2) || i <= 0 || i > MAX_CLIENTS)
-		return false;
 	if (hd_s[i].open_at != level.framenum + 1)
 	{
-		hd_s[i].open = hd_open(self);
+		hd_s[i].open = hd_open(self, 128);
 		hd_s[i].open_at = level.framenum + 1;	// 0 = never looked
 	}
 	return hd_s[i].open;
+}
+
+qboolean BOTLIB_HandQuick(edict_t *self)
+{
+	const int i = (int)(self - g_edicts);
+	return (hd_bits(self) & 2) && i > 0 && i <= MAX_CLIENTS && hd_room(self, i);
 }
 
 // side 0 asks, 1 and 2 tell which way the leg goes now
@@ -692,13 +701,99 @@ static qboolean hl_cmd(edict_t *self, usercmd_t *ucmd)
 	return true;
 }
 
+// One step of pmove on dry floor
+static void he_step(vec3_t v, const vec3_t w, float wl, float dt)
+{
+	const float sp = hypotf(v[0], v[1]);
+	if (sp > 0.f)
+		VectorScale(v, fmaxf(0.f, sp - 6.f * fmaxf(sp, 100.f) * dt) / sp, v);
+	const float add = wl - DotProduct(v, w);
+	if (wl > 0.f && add > 0.f)
+		VectorMA(v, fminf(add, 10.f * dt * wl), w, v);
+}
+
+// An enemy in sight, a shot or a hit in the last two seconds
+static qboolean he_fight(const edict_t *self, int i)
+{
+	const int now = level.framenum, at[] = { he_s[i].seen, self->bot.aim.last_fire_frame, self->bot.aim.last_hit_frame };
+	for (int k = 0; k < 3; k++)
+		if (at[k] > 0 && at[k] <= now && now - at[k] <= 2 * HZ)
+			return true;
+	return false;
+}
+
+// bit 8192. Still one command: its velocity is the mean of the tenth a person's commands would make of the same keys
+static qboolean he_cmd(edict_t *self, usercmd_t *ucmd)
+{
+	const int i = st_idx(self), now = level.framenum;
+	const vec3_t v0 = { self->velocity[0], self->velocity[1], 0 };
+	const int room = bot_hand_room->value;
+	if (!i || self->client->leg_damage || VectorLength(v0) > 320.f ||	// a limp: the server cuts the command down itself
+		 !(room < 32 || room == 128 ? hd_room(self, i) : hd_open(self, room)))
+		return false;
+	vec3_t w, v, one, sum = { 0, 0, 0 }, none = { 0, 0, 0 }, a, rest;
+	const float wl = fminf(hd_wish(self, ucmd, w), 300.f);
+	const qboolean on = he_s[i].frame == now - 1 && Distance(he_s[i].out, v0) < 20.f;
+	VectorCopy(on ? he_s[i].v : v0, v);
+	if (!on)
+		he_s[i].gap = 0.f;
+	else if (wl > 40.f && DotProduct(w, he_s[i].w) < -0.5f)
+		he_s[i].gap = hd_rand() * bot_hand_gap->value;
+	VectorCopy(wl > 40.f ? w : none, he_s[i].w);
+	const int n = 12;
+	for (int k = 0; k < n; k++)
+	{
+		const float dt = ucmd->msec * 0.001f / n;
+		he_step(v, w, he_s[i].gap > 0.f ? 0.f : wl, dt);
+		he_s[i].gap -= dt;
+		VectorMA(sum, 1.f / n, v, sum);
+	}
+	VectorCopy(v0, one);
+	he_step(one, none, 0.f, ucmd->msec * 0.001f);
+	VectorCopy(one, rest);
+	if (wl > 0.f)
+	{
+		const float add = wl - DotProduct(rest, w);
+		if (add > 0.f)
+			VectorMA(rest, fminf(add, 10.f * ucmd->msec * 0.001f * wl), w, one);
+	}
+	const float sharp = bot_hand_sharp->value;
+	const qboolean small = !on && Distance(one, v0) < fabsf(sharp) && (sharp > 0.f || !he_fight(self, i));
+	he_s[i].frame = small ? 0 : now;
+	const float sp = VectorLength(v0), eased = VectorLength(sum);
+	if (wl >= 40.f && sp > 100.f && DotProduct(w, v0) < -0.5f * sp && (small || (eased > 100.f && DotProduct(sum, v0) < -0.5f * sp * eased)))
+	{
+		he_s[i].frame = 0;
+		return false;	// a turn back at speed is bit 1's
+	}
+	VectorCopy(v, he_s[i].v);
+	if (small || Distance(one, sum) < 15.f)
+	{
+		VectorCopy(one, he_s[i].out);
+		return true;
+	}
+	VectorSubtract(sum, rest, a);
+	const float len = VectorNormalize(a);
+	const usercmd_t c = hd_cmd(self, ucmd, a, fminf(len + fmaxf(0.f, DotProduct(rest, a)), 300.f));
+	if (!BOTLIB_GuardCanStop(self, &c))
+	{
+		he_s[i].frame = 0;
+		return false;
+	}
+	VectorCopy(sum, he_s[i].out);
+	*ucmd = c;
+	return true;
+}
+
 void BOTLIB_HandCmd(edict_t *self, usercmd_t *ucmd)
 {
 	qboolean line;
+	if ((hd_bits(self) & 8192) && self->bot.see_enemies)
+		he_s[st_idx(self)].seen = level.framenum;
 	if (!IS_ALIVE(self) || (teamplay->value && (!team_round_going || lights_camera_action > 0)) || ((hd_bits(self) & 256) && BOTLIB_JumpUpCmd(self, ucmd)) ||
 		((hd_bits(self) & 32) && hl_cmd(self, ucmd)))
 		return;
-	if (!(hd_bits(self) & 1) || !hd_plain(self, ucmd, &line))
+	if (!(hd_bits(self) & (1 | 8192)) || !hd_plain(self, ucmd, &line) || ((hd_bits(self) & 8192) && !line && he_cmd(self, ucmd)) || !(hd_bits(self) & 1))
 		return;
 	vec3_t w, v = { self->velocity[0], self->velocity[1], 0 };
 	const float wl = fminf(hd_wish(self, ucmd, w), 300.f), sp = VectorNormalize(v);
