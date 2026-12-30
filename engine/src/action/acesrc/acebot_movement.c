@@ -2902,6 +2902,7 @@ void BOTLIB_Healing(edict_t* self, usercmd_t* ucmd)
 						closest_enemy = dist;
 				}
 			}
+			DLOG(BOTLIB_DLogHeal(self, closest_enemy));
 			//if (closest_enemy > 1536)
 			//	self->bot.bot_bandage_delay_time = 0;
 
@@ -2923,7 +2924,7 @@ void BOTLIB_Healing(edict_t* self, usercmd_t* ucmd)
 				 // Leg damage slows you down -- bandage it right away unless the
 				 // enemy is actually on you (seen in the last few seconds)
 				 (self->client->leg_damage && (!self->bot.aim.engaged || (level.framenum - self->bot.aim.last_seen_frame) * FRAMETIME > 3.0f))) &&
-				(self->health < 100 || self->client->bleeding) && !BOTLIB_CoverBandageHold(self)) // Bot can bandage
+				(self->health < 100 || self->client->bleeding) && !BOTLIB_DLogHealCover(self, BOTLIB_CoverBandageHold(self))) // Bot can bandage
 			{
 				//Com_Printf("%s %s is bandaging with health:%d, bandage delay:%f\n", __func__, self->client->pers.netname, self->health, self->bot_bandage_delay_time);
 				Cmd_Bandage_f(self);

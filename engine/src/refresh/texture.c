@@ -105,7 +105,7 @@ static void update_image_params(unsigned mask)
 
 static void gl_texturemode_changed(cvar_t *self)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CVAR(gl_texturemode_changed);
     int i;
 
     for (i = 0; i < numFilterModes; i++)
@@ -137,7 +137,7 @@ static void gl_texturemode_g(genctx_t *ctx)
 
 static void gl_anisotropy_changed(cvar_t *self)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CVAR(gl_anisotropy_changed);
     GLfloat value = 1;
 
     if (!(gl_config.caps & QGL_CAP_TEXTURE_ANISOTROPY))
@@ -152,14 +152,14 @@ static void gl_anisotropy_changed(cvar_t *self)
 
 static void gl_bilerp_chars_changed(cvar_t *self)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CVAR(gl_bilerp_chars_changed);
     // change all the existing charset texture objects
     update_image_params(BIT(IT_FONT));
 }
 
 static void gl_bilerp_pics_changed(cvar_t *self)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CVAR(gl_bilerp_pics_changed);
     // change all the existing pic texture objects
     update_image_params(BIT(IT_PIC));
     if (r_numImages)
@@ -168,14 +168,14 @@ static void gl_bilerp_pics_changed(cvar_t *self)
 
 static void gl_bilerp_skies_changed(cvar_t *self)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CVAR(gl_bilerp_skies_changed);
     // change all the existing sky texture objects
     update_image_params(BIT(IT_SKY));
 }
 
 static void gl_texturebits_changed(cvar_t *self)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CVAR(gl_texturebits_changed);
     if (!(gl_config.caps & QGL_CAP_TEXTURE_BITS)) {
         gl_tex_alpha_format = GL_RGBA;
         gl_tex_solid_format = GL_RGBA;
@@ -826,6 +826,13 @@ static bool GL_UploadCubemap(image_t *image, byte *pic)
     return true;
 }
 
+static bool GL_IsReticle(const image_t *image)
+{
+    return image->type == IT_PIC &&
+        (Com_WildCmp("pics/scope?x.*", image->name) || Com_WildCmp("pics/scopes/*", image->name) ||
+         Com_WildCmp("pics/ch?.*", image->name) || Com_WildCmp("pics/ch??.*", image->name));
+}
+
 /*
 ================
 IMG_Load
@@ -842,6 +849,15 @@ void IMG_Load(image_t *image, byte *pic)
             return;
         Com_WPrintf("%s has bad aspect ratio for cubemap\n", image->name);
         image->flags &= ~IF_CUBEMAP;
+    }
+
+    if (GL_IsReticle(image)) {
+        size_t size = image->upload_width * image->upload_height * 4;
+        image->lines = Z_TagMalloc(size, TAG_RENDERER);
+        memcpy(image->lines, pic, size);
+        image->source_width = image->upload_width;
+        image->source_height = image->upload_height;
+        image->lines_width = image->lines_height = 0;
     }
 
     width = image->upload_width;
@@ -895,8 +911,149 @@ void IMG_Load(image_t *image, byte *pic)
     }
 }
 
+#define SOLID(x, y) (src[((y) * sw + (x)) * 4 + 3] >= 32)
+
+// The point of the source that is drawn at i, of n. Where that is the edge between two,
+// the graphics chip may take either.
+#define BEFORE(i, n, size)  (int)((((i) * 2 + 1) * (int64_t)(size) - 1) / ((n) * 2))
+#define AFTER(i, n, size)   min((int)(((i) * 2 + 1) * (int64_t)(size) / ((n) * 2)), (size) - 1)
+
+// The middle of the solid points around x, y in this row or column if all of them are left out, or -1.
+static int GL_LostRun(const byte *src, int sw, int sh, int x, int y, bool row,
+                      const byte *drawn, int way)
+{
+    int a = row ? x : y, b = a + 1, end = row ? sw : sh;
+
+    for (; a >= 0 && (row ? SOLID(a, y) : SOLID(x, a)); a--)
+        if (drawn[a] & way)
+            return -1;
+    for (; b < end && (row ? SOLID(b, y) : SOLID(x, b)); b++)
+        if (drawn[b] & way)
+            return -1;
+    return (a + b) / 2;
+}
+
+// Counts the solid points that one way of rounding leaves out, and puts them into dst if there is one.
+static int GL_LostPoints(const byte *src, int sw, int sh, const byte *cols, const byte *rows, int way,
+                         int *seen, byte *dst, int width, int height)
+{
+    int col = way & 1 ? 1 : 2, line = way & 2 ? 1 : 2;
+    int lost = 0, drawn = 0;
+
+    for (int y = 0; y < sh; y++) {
+        for (int x = 0; x < sw; x++) {
+            bool across = cols[x] & col, down = rows[y] & line;
+
+            if (!SOLID(x, y))
+                continue;
+            if (across && down) {
+                drawn++;
+                continue;
+            }
+            int to_x = across ? x : GL_LostRun(src, sw, sh, x, y, true, cols, col);
+            int to_y = down ? y : GL_LostRun(src, sw, sh, x, y, false, rows, line);
+            if (to_x < 0 || to_y < 0)
+                continue;
+            lost++;
+            if (!dst)
+                continue;
+            byte *to = dst + ((to_y * 2 + 1) * height / (sh * 2) * width + (to_x * 2 + 1) * width / (sw * 2)) * 4;
+            if (to[3] < src[(y * sw + x) * 4 + 3])
+                memcpy(to, src + (y * sw + x) * 4, 4);
+        }
+    }
+    if (seen)
+        *seen = drawn;
+    return lost;
+}
+
+// Drawn below its size without smoothing, a picture loses whole rows and columns, and
+// thin lines with them. True if that happens at this size: then texnum2 is the picture
+// at this very size with the lost lines put back, one pixel wide. False if the picture
+// can be drawn as it is.
+bool GL_KeepLines(image_t *image, int width, int height)
+{
+    const byte *src = image->lines;
+    int sw = image->source_width, sh = image->source_height;
+
+    if (!src || width < 1 || height < 1 || (width >= sw && height >= sh) || width > sw || height > sh)
+        return false;
+    // smoothing makes a line paler, but down to half the size it stays
+    if (gl_bilerp_pics->integer > ((image->flags & IF_SCRAP) ? 1 : 0) && width * 2 >= sw && height * 2 >= sh)
+        return false;
+    if (image->lines_width == width && image->lines_height == height)
+        return image->lines_lost;
+
+    image->lines_width = width;
+    image->lines_height = height;
+
+    byte *cols = FS_AllocTempMem(sw + sh + width * height * 4);
+    byte *rows = cols + sw, *dst = rows + sh;
+    memset(cols, 0, sw + sh);
+
+    // the points that are drawn anyway: 1 if the chip takes the one before an edge, 2 the one after
+    for (int x = 0; x < width; x++) {
+        cols[BEFORE(x, width, sw)] |= 1;
+        cols[AFTER(x, width, sw)] |= 2;
+    }
+    for (int y = 0; y < height; y++) {
+        rows[BEFORE(y, height, sh)] |= 1;
+        rows[AFTER(y, height, sh)] |= 2;
+    }
+    // each way the chip may take, for columns and for rows. Keep to the first, which has the
+    // dark outline of a line rather than its bright core, unless it loses half of the picture
+    int best = 0, least = INT_MAX, ways = 0;
+    for (int way = 0; way < 4; way++) {
+        int seen, lost = GL_LostPoints(src, sw, sh, cols, rows, way, &seen, NULL, 0, 0);
+
+        ways += lost > 0;
+        if (lost < least) {
+            least = lost;
+            best = way;
+        }
+        if (!way && lost < seen)
+            least = 0;
+    }
+
+    // one of the four only takes the corners off a dot
+    image->lines_lost = ways > 1;
+    if (image->lines_lost) {
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int from_x = best & 1 ? BEFORE(x, width, sw) : AFTER(x, width, sw);
+                int from_y = best & 2 ? BEFORE(y, height, sh) : AFTER(y, height, sh);
+                memcpy(dst + (y * width + x) * 4, src + (from_y * sw + from_x) * 4, 4);
+            }
+        }
+        GL_LostPoints(src, sw, sh, cols, rows, best, NULL, dst, width, height);
+
+        GL_Flush2D();
+        if (!image->texnum2)
+            qglGenTextures(1, &image->texnum2);
+        GL_ForceTexture(TMU_TEXTURE, image->texnum2);
+        qglTexImage2D(GL_TEXTURE_2D, 0, gl_tex_alpha_format, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, dst);
+        GL_SetFilterAndRepeat(IT_PIC, IF_NEAREST);
+    }
+
+    FS_FreeTempMem(cols);
+    return image->lines_lost;
+}
+
+#undef SOLID
+#undef BEFORE
+#undef AFTER
+
 void IMG_Unload(image_t *image)
 {
+    Z_Freep(&image->lines);
+    if (image->texnum2 && (image->flags & IF_SCRAP)) {
+        for (int i = 0; i < MAX_TMUS; i++)
+            if (gls.texnums[i] == image->texnum2)
+                gls.texnums[i] = 0;
+        qglDeleteTextures(1, &image->texnum2);
+        image->texnum2 = 0;
+    }
+
     if (image->texnum && !(image->flags & IF_SCRAP)) {
         GLuint tex[2] = { image->texnum, image->texnum2 };
 
@@ -996,7 +1153,7 @@ static void GL_BuildGammaTables(void)
 
 static void gl_gamma_changed(cvar_t *self)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CVAR(gl_gamma_changed);
     GL_BuildGammaTables();
     if (vid && vid->update_gamma)
         vid->update_gamma(gammatable);
@@ -1235,7 +1392,7 @@ bool GL_InitFramebuffers(void)
 
 static void gl_partshape_changed(cvar_t *self)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CVAR(gl_partshape_changed);
     GL_InitParticleTexture();
 }
 

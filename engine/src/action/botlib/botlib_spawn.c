@@ -2601,6 +2601,9 @@ void BOTLIB_CheckBotRules(void)
 
   if (matchmode->value) // Bots never allowed in matchmode
 		return;
+
+	if (practice_on)	// the mode adds its own
+		return;
 	
 	if (ctf->value)
 	{

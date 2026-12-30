@@ -30,6 +30,7 @@ static struct
 	FILE *fp;
 	char name[MAX_QPATH];
 	int round, lights_f, action_f;
+	qboolean why_open;		// bot_tele_why: this level's first row is written
 	const char *last[MAX_CLIENTS][TELE_FIELDS];
 	int last_target[MAX_CLIENTS];
 	int input_msec[MAX_CLIENTS];	// running command time since level start; not reset between rounds
@@ -164,7 +165,8 @@ static qboolean tele_open(void)
 		gi.cvar_set("bot_telemetry", "0");
 		return false;
 	}
-	setvbuf(tele.fp, NULL, _IOFBF, 1 << 16);
+	// with bot_tele_why a whole round fits, so the file is written between rounds only
+	setvbuf(tele.fp, NULL, _IOFBF, bot_tele_why->value ? 1 << 20 : 1 << 16);
 	if (ftell(tele.fp) == 0)
 		fprintf(tele.fp, "frame,t,round,round_t,kind,slot,other,weapon,key,val,amount,hp\n");
 	Q_strncpyz(tele.name, name, sizeof(tele.name));
@@ -208,6 +210,7 @@ void TELE_LevelStart(void)
 {
 	tele.round = 0;
 	tele.lights_f = tele.action_f = -1;
+	tele.why_open = false;
 	memset(tele.input_msec, 0, sizeof(tele.input_msec));
 	tele_forget();
 	// bot_telemetry_next: the file from the next map on, taken once
@@ -252,6 +255,9 @@ void TELE_Round(int what)
 		tele.lights_f = f + TELE_SOUND_LAG;
 		tele.action_f = -1;
 		tele_forget();
+#ifndef NO_BOTS
+		BOTLIB_DLogReset();
+#endif
 	}
 	else if (what == TELE_ACTION)
 		tele.action_f = f + TELE_SOUND_LAG;
@@ -399,6 +405,8 @@ void TELE_Shot(edict_t *ent, int mod)
 	tele_row("shot", tele_slot(ent), ent->is_bot ? tele_slot(ent->enemy) : -1, tele_weapon(mod),
 		silenced ? "silenced" : "", "", pellets, ent->health);
 #ifndef NO_BOTS
+	if (ent->is_bot)
+		DLOG(BOTLIB_DLogShot(ent));
 	if (bot_tele_aim && bot_tele_aim->value && mod != MOD_KNIFE && mod != MOD_KNIFE_THROWN)
 		tele_aim(ent, mod, tele_slot(ent));
 #endif
@@ -569,7 +577,7 @@ static const char *const tele_own_field[TOWN_NUM] = { "vown", "vmech", "vsrc", "
 
 qboolean TELE_OwnOn(void)
 {
-	return bot_tele_own && bot_tele_own->value && bot_telemetry && bot_telemetry->value;
+	return bot_tele_own && (bot_tele_own->value || bot_tele_why->value) && bot_telemetry && bot_telemetry->value;
 }
 
 const char *TELE_OwnLast(edict_t *self, int field)	// the owner last written for a field (bot_mvh 16 diagnostics)
@@ -608,10 +616,23 @@ void TELE_OwnFlush(edict_t *self)
 		if (old == v || (old && !strcmp(old, v)))
 			continue;
 		tele.own_last[slot][k] = v;
-		if (vsrc_only && k != TOWN_VSRC)
+		if (!bot_tele_own->value || (vsrc_only && k != TOWN_VSRC))
 			continue;
 		tele_row("own", slot, -1, "", tele_own_field[k], v, 0, self->health);
 	}
 }
-#endif
 
+// bot_tele_why (botlib_dlog.c): one row of the decision log. The level's first says the format's version and the topics
+void TELE_Why(edict_t *self, int other, const char *topic, const char *val, int held)
+{
+	const int slot = tele_slot(self);
+	if (slot < 0 || !tele_on())
+		return;
+	if (!tele.why_open)
+	{
+		tele.why_open = true;
+		tele_row("why", -1, -1, "", "log", "1|goal enemy hear shot move jump gun heal", 0, 0);
+	}
+	tele_row("why", slot, other, "", topic, val, held, self->health);
+}
+#endif

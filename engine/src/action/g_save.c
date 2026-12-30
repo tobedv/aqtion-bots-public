@@ -839,6 +839,7 @@ void InitGame( void )
 	bot_tele_aim = gi.cvar("bot_tele_aim", "0", 0); // 1 = telemetry 'aim' row after every gun shot: exact fire direction against the target body and the bot's aim state (diagnostic only). Bit 2 = a 'wpn' row per bot per frame (gun, rounds, mags, weapon state, fov, fire wanted / held by bot_dryfire; diagnostic only). 0 = off
 	bot_tele_own = gi.cvar("bot_tele_own", "0", 0); // 1 = telemetry 'own' rows: the owner of each bot sample's view and movement (diagnostic only), 4 = the look target's source alone. 0 = off
 	bot_tele_input = gi.cvar("bot_tele_input", "0", 0); // bits: 1 = telemetry 'in' row per user command of every playing person, 2 = of every bot (diagnostic only). 0 = off
+	bot_tele_why = gi.cvar("bot_tele_why", "0", 0); // 1 = telemetry 'why' rows: what each bot chose and why (diagnostic only). 0 = off
 	bot_tele_bot = gi.cvar("bot_tele_bot", "0", 0); // 1 = telemetry 'bot', 'ping' and 'srv' rows: where each bot is and what it does, twice a second in a round; pings; frame times (diagnostic only). 0 = off
 	bot_difficulty = gi.cvar("bot_difficulty", "0", 0); // read when a bot joins (#236)
 	bot_diffhard = gi.cvar("bot_diffhard", "0", 0); // 1 = bot_difficulty 3 is the stronger hard level (bot_difficulty in g_main.c). 0 = off (v1)

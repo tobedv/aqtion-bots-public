@@ -311,6 +311,8 @@ float BOTLIB_WeapRifleTol(edict_t *self, float dist)
 	float t = bot_weap_snlin->value * (1.2f - 0.4f * sa);
 	if (self->bot.skill.star_m > 0.f)
 		t *= self->bot.skill.star_m;
+	if (practice_on)
+		t *= PRACTICE_RifleErr(self, true);
 	t *= BOTLIB_RifarK(self);
 	return RAD2DEG(atan2f(t, fmaxf(dist, 1.f)));
 }

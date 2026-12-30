@@ -243,6 +243,8 @@ static void BOTLIB_AIM_ViewPersona(edict_t* bot)
 void BOTLIB_AIM_InitProfile(edict_t* bot)
 {
 	bot_aim_state_t* a = &bot->bot.aim;
+	if (practice_on)
+		PRACTICE_Skill(bot);
 	float sa = BOTLIB_AIM_Skill01(bot->bot.skill.aim);
 	float sr = BOTLIB_AIM_Skill01(bot->bot.skill.reaction);
 
@@ -284,6 +286,8 @@ void BOTLIB_AIM_InitProfile(edict_t* bot)
 				bot->bot.skill.difficulty, sa, sr, rs, a->err_close, a->err_far, a->diff_crouch, rc);
 	}
 
+	if (practice_on)
+		PRACTICE_Profile(bot);
 	BOTLIB_AIM_ViewPersona(bot);
 	if (bot_debug->value)
 		gi.dprintf("%s aim profile: delay %.0fms react %.0f+-%.0f/%.0fms cone %.1fdeg rate %.1f/s k %.0f vmax %.0f\n",
@@ -901,7 +905,9 @@ static void BOTLIB_AIM_UpdateErrors(edict_t* self, float dt)
 	float floor_deg = BOTLIB_AIM_IsSpray(self->client->weapon) ? 1.8f * BOTLIB_AIM_RangeScale(self) : 0.3f;
 	if (spread < floor_deg)
 		spread = floor_deg;
-	if (a->err_close > 0)
+	if (practice_on && self->client->weapon == FindItemByNum(SNIPER_NUM))
+		spread *= PRACTICE_RifleErr(self, false);
+	else if (a->err_close > 0)
 		spread *= BOTLIB_AIM_DiffErr(self);
 	if (self->bot.skill.star_m > 0)
 		spread *= self->bot.skill.star_m;	// bot_staraim
@@ -4040,6 +4046,7 @@ static qboolean BOTLIB_AIM_CanFireInner(edict_t* self)
 			settle_tol = fmaxf(fmaxf(settle_tol, 4.5f), 0.6f * RAD2DEG(atan2f(16.f, near_dist)));
 		if ((BOTLIB_WeapBitsOf(self) & 4) && wpn == FindItemByNum(SNIPER_NUM))
 			settle_tol = fmaxf(BOTLIB_WeapRifleTol(self, near_dist), 0.2f) * (firing ? 1.5f : 1.f);	// bot_weap 4: units, not degrees
+		DLOG(BOTLIB_DLogSettle(self, settle_yaw, settle_pitch, settle_tol));
 		if (settle_yaw > settle_tol || settle_pitch > settle_tol)
 		{
 			aim_stat_settle++;

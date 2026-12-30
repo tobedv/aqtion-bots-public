@@ -153,7 +153,7 @@ static void empty_knife(edict_t *self, qboolean on)
 	if (on)
 	{
 		// the miss, in units at the target: grows slowly with the distance (people's kills a throw by distance)
-		const float u1 = max(random(), 1e-4f), u2 = random() * 2.f * M_PI, r = sqrtf(-2.f * logf(u1));
+		const float u1 = fmaxf(random(), 1e-4f), u2 = random() * 2.f * M_PI, r = sqrtf(-2.f * logf(u1));
 		b->ey = r * cosf(u2);
 		b->ep = r * sinf(u2);
 	}

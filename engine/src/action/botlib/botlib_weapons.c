@@ -157,6 +157,13 @@ void Drop_Weapon(edict_t* ent, gitem_t* item);
 enum { BOTLIB_OA_NONE, BOTLIB_OA_RELOAD, BOTLIB_OA_PISTOL, BOTLIB_OA_KNIFE, BOTLIB_OA_PICKUP, BOTLIB_OA_DRY };
 static const char *oa_names[] = { "none", "reload", "pistol", "knife", "pickup", "pistol (no mags)" };
 
+const char* BOTLIB_DryName(const edict_t* self)
+{
+	static const char *const name[] = { "choice", "back-to-reload", "empty", "empty", "loot", "all-empty" };
+	const int st = self->bot.aim.oa_state;
+	return st >= 0 && st < 6 ? name[st] : name[0];
+}
+
 static qboolean BOTLIB_OA_Switch(edict_t* self, int num, qboolean force)
 {
 	gitem_t *item = FindItemByNum(num);
@@ -986,7 +993,7 @@ static qboolean BOTLIB_ReloadAllowed(edict_t* self)
 	if (!bot_aim->value)
 		return true;
 	if (BOTLIB_EmptyAway(self))
-		return false;	// bot_empty: his answer is another weapon
+		return BOTLIB_DLogReloadNo(self, "other-gun");	// bot_empty: his answer is another weapon
 	if (BOTLIB_WeapReloadNow(self) && (self->client->weaponstate == WEAPON_END_MAG ||
 		BOTLIB_CheckWeaponLoadedAmmo(self, self->client->weapon->typeNum) == 0))
 		return true;	// bot_weap 1: this empty spell's drawn answer is the reload, now
@@ -1017,15 +1024,15 @@ static qboolean BOTLIB_ReloadAllowed(edict_t* self)
 		if (bot_snreload->value == 3 && rounds > 0 && self->client->weaponstate != WEAPON_END_MAG)
 		{
 			if (rounds > a->hs_rl_max || !a->hs_shot || self->client->leg_damage || self->client->bleeding || unseen < 1.0f)
-				return false;
+				return BOTLIB_DLogReloadNo(self, "rifle-rule");
 			const float since_shot = a->hs_shot_frame ? (level.framenum - a->hs_shot_frame) * FRAMETIME : 99.f;
 			if (since_shot < 1.0f || self->bot.see_enemies || HS_Exposed(self, unseen) || HS_AnyEnemyLine(self))
-				return false;
+				return BOTLIB_DLogReloadNo(self, "not-quiet");
 			return true;
 		}
 		const int hb_lim = BOTLIB_HabSnLimit(self, rounds, max);	// bot_hab 4: the player's own top-up limit for this magazine
 		if (rounds > (hb_lim >= 0 ? hb_lim : 2) && self->client->weaponstate != WEAPON_END_MAG)
-			return false;
+			return BOTLIB_DLogReloadNo(self, "enough");
 		// bot_snreload 1 (playtest #309): no top-ups at 2 rounds: empty only, or
 		// the last round after a long quiet spell (nobody seen or heard for 8 s)
 		if (bot_snreload->value == 2 && rounds > 0 && self->client->weaponstate != WEAPON_END_MAG)
@@ -1038,14 +1045,14 @@ static qboolean BOTLIB_ReloadAllowed(edict_t* self)
 					a->reload_log_frame = level.framenum;
 					gi.dprintf("%s RELOAD-HOLD Sniper Rifle (%d rounds, %s)\n", self->client->pers.netname, rounds, why);
 				}
-				return false;
+				return BOTLIB_DLogReloadNo(self, why);
 			}
 		}
 		else if (bot_snreload->value == 1 && rounds > 0 && self->client->weaponstate != WEAPON_END_MAG)
 		{
 			float unheard = a->heard_frame ? (level.framenum - a->heard_frame) * FRAMETIME : 99.f;
 			if (rounds > 1 || self->bot.see_enemies || unseen < 8.0f || unheard < 8.0f)
-				return false;
+				return BOTLIB_DLogReloadNo(self, "not-quiet");
 		}
 		edict_t* ce = a->contact_enemy;
 		qboolean seen_now = self->bot.see_enemies || unseen < 1.5f;
@@ -1061,7 +1068,10 @@ static qboolean BOTLIB_ReloadAllowed(edict_t* self)
 		}
 		allow = !seen_now && !exposed;
 		if (!allow)
+		{
 			a->rl_cover_want = level.framenum + HZ;
+			BOTLIB_DLogReloadNo(self, seen_now ? "enemy-seen" : "in-his-line");
+		}
 	}
 	else if (self->client->weaponstate == WEAPON_END_MAG || rounds == 0)
 	{
@@ -1080,6 +1090,8 @@ static qboolean BOTLIB_ReloadAllowed(edict_t* self)
 			if (!a->empty_frame) a->empty_frame = level.framenum;
 			float wait = BOTLIB_AIM_CoverState(self) ? 2.5f : 1.0f;
 			allow = BOTLIB_AIM_CoverState(self) == 2 || (level.framenum - a->empty_frame) * FRAMETIME > wait;
+			if (!allow)
+				BOTLIB_DLogReloadNo(self, "cover-first");
 		}
 	}
 	else
@@ -1098,6 +1110,8 @@ static qboolean BOTLIB_ReloadAllowed(edict_t* self)
 		else if (spray) allow = rounds < (int)(max * (ps_sh > 0.f ? ps_sh : 0.3f));
 		else if (w == FindItem(M3_NAME) || w == FindItem(HC_NAME)) allow = rounds < max;
 		else allow = rounds < max * 0.5f;
+		if (!allow)
+			BOTLIB_DLogReloadNo(self, quiet ? "enough" : "in-a-fight");
 	}
 	if (allow && bot_debug->value > 1 && self->bot.aim.reload_log_frame + (int)(3 * HZ) < level.framenum)
 	{
@@ -1106,7 +1120,7 @@ static qboolean BOTLIB_ReloadAllowed(edict_t* self)
 	}
 	if (allow && self->client->weaponstate == WEAPON_END_MAG)
 		rounds = 0;
-	return allow && !BOTLIB_CoverReloadHold(self, rounds);
+	return allow && (!BOTLIB_CoverReloadHold(self, rounds) || BOTLIB_DLogReloadNo(self, "cover-first"));
 }
 
 void BOTLIB_Reload(edict_t* self)
@@ -1335,6 +1349,8 @@ void BOTLIB_DryFire(edict_t* self, usercmd_t* ucmd)
 // Returns false otherwise
 qboolean BOTLIB_SniperZoom(edict_t* self)
 {
+	if (practice_on && PRACTICE_NoScope(self))
+		return true;
 	if (self->bot.last_sniper_zoom_time > level.framenum)
 	{
 		return true;

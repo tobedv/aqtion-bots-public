@@ -1152,6 +1152,55 @@ int BM_SampleGoal(const bm_model_t *m, const bm_bot_t *b, const float *L, int he
 	return rk[sample(p, m->k_goal, u)];
 }
 
+// The chances the three draws above are made from, for bot_tele_why. The 1 s step: a joint cell and its hop twin summed
+void BM_StepWeights(const float *L, unsigned mask, float w[BM_K_DISP])
+{
+	float top = L[0];
+	for (int i = 1; i < BM_K_JOINT; i++)
+		top = L[i] > top ? L[i] : top;
+	for (int i = 0; i < BM_K_DISP; i++)
+		w[i] = mask & (1u << i) ? expf(L[i] - top) + expf(L[i + BM_K_DISP] - top) : 0.f;
+}
+
+int BM_NextWeights(const bm_model_t *m, const bm_bot_t *b, const float *L, const bm_zone_w_t *zw, short *zone, float *w)
+{
+	const short *er = m->exit_rank + 6 * b->zone;
+	const float *nl = L + BM_K_JOINT;
+	float top = -1e30f;
+	int n = 0;
+	for (int i = 0; i < 6; i++)
+		if (er[i] >= 0 && nl[i] > top)
+			top = nl[i];
+	for (int i = 0; i < 6; i++)
+		if (er[i] >= 0)
+		{
+			zone[n] = er[i];
+			w[n++] = expf(nl[i] - top) * zone_mul(zw, er[i]);
+		}
+	return n;
+}
+
+int BM_GoalWeights(const bm_model_t *m, const bm_bot_t *b, const float *L, int head, const bm_zone_w_t *zw, short *zone, float *w)
+{
+	const int h = head ? BM_H_CONTACT : BM_H_GOAL5;
+	if (!m->goal_rank[head] || m->head_off[h] < 0 || !b->zone_valid || b->zone < 0 || b->zone >= m->Z)
+		return 0;
+	const short *rk = m->goal_rank[head] + m->k_goal * b->zone;
+	const float *g = L + m->head_off[h];
+	float top = -1e30f;
+	int n = 0;
+	for (int i = 0; i < m->k_goal; i++)
+		if (rk[i] >= 0 && g[i] > top)
+			top = g[i];
+	for (int i = 0; i < m->k_goal; i++)
+		if (rk[i] >= 0)
+		{
+			zone[n] = rk[i];
+			w[n++] = expf(g[i] - top) * zone_mul(zw, rk[i]);
+		}
+	return n;
+}
+
 // ---- openings (bot_model_open): real human team-rounds per spawn spot, tools/humanmodel/openings.py writes them
 
 int BM_OpenLoad(const char *path, const bm_model_t *m, bm_open_t *o, char *err, int errlen)

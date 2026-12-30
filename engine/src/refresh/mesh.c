@@ -998,7 +998,11 @@ void GL_DrawAliasModel(const model_t *model)
 
     buffer = model->buffer;
     GL_BindBuffer(GL_ARRAY_BUFFER, model->buffer);
+#ifdef __EMSCRIPTEN__
+    GL_BindBuffer(GL_ELEMENT_ARRAY_BUFFER, model->index_buffer);
+#else
     GL_BindBuffer(GL_ELEMENT_ARRAY_BUFFER, model->buffer);
+#endif
 
     if (gl_static.use_gpu_lerp) {
         Q_assert(buffer);

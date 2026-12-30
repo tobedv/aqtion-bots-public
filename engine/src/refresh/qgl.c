@@ -154,7 +154,12 @@ static const glsection_t sections[] = {
     // ES 1.1
     {
         .ver_es = QGL_VER(1, 1),
+#ifdef __EMSCRIPTEN__
+        // WebGL draws from buffers only
+        .caps = QGL_CAP_TEXTURE_CLAMP_TO_EDGE,
+#else
         .caps = QGL_CAP_TEXTURE_CLAMP_TO_EDGE | QGL_CAP_CLIENT_VA,
+#endif
     },
 
     // GL 1.2

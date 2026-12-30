@@ -1407,4 +1407,33 @@ extern int loaded_bot_personalities;
 extern int bot_personality_index;
 typedef struct { const char* path; float step, target, cur, cap, vel, fast; int age, turning; } bot_hl_snap_t;
 extern bot_hl_snap_t hl_snap;
+
+// bot_tele_why (botlib_dlog.c): the decision log. Codes and words are static strings
+#define DLOG(...) do { if (bot_tele_why->value) { __VA_ARGS__; } } while (0)
+void BOTLIB_DLogReset(void);
+void BOTLIB_DLogPlan(edict_t* self, const char* src);
+void BOTLIB_DLogGoal(edict_t* self, const char* src);
+void BOTLIB_DLogGoalEnd(edict_t* self, const char* why);
+void BOTLIB_DLogGoalNum(edict_t* self, qboolean plan, const char* name, float v);
+void BOTLIB_DLogDrawn(const edict_t* self, int which, int num, float w, const float* at, qboolean pick);
+void BOTLIB_DLogUseDrawn(edict_t* self, int which);
+void BOTLIB_DLogHunt(const edict_t* self, int slot, float age, const vec3_t at, float mates, float enemies);
+void BOTLIB_DLogLayer(edict_t* self, const char* layer);
+void BOTLIB_DLogStage(edict_t* self, const char* stage);
+void BOTLIB_DLogCmd(edict_t* self, const usercmd_t* c, const char* layer);
+void BOTLIB_DLogHear(edict_t* self, edict_t* who, const char* what, const vec3_t at);
+void BOTLIB_DLogShot(edict_t* self);
+void BOTLIB_DLogSettle(edict_t* self, float yaw, float pitch, float tol);
+void BOTLIB_DLogJump(edict_t* self, const char* code, const char* by, const char* name, float v, const float* to);
+void BOTLIB_DLogHop(edict_t* self);
+void BOTLIB_DLogNoChain(edict_t* self, const char* why);
+qboolean BOTLIB_DLogReloadNo(edict_t* self, const char* why);	// always false
+void BOTLIB_DLogLoot(edict_t* self, const char* code, const char* why, float chance, float way, const float* at);
+void BOTLIB_DLogHeal(edict_t* self, float near);
+qboolean BOTLIB_DLogHealCover(edict_t* self, qboolean held);
+void BOTLIB_DLogFrame(edict_t* self, const usercmd_t* c, const char* fire_why);
+int BOTLIB_GapState(const edict_t* self, vec3_t to, int* phase);	// the gap jump a bot is at, or -1; phase 1 = looking for a run-up
+int BOTLIB_PDropState(const edict_t* self, vec3_t to, float* bound, qboolean* air);	// the planned drop a bot is on, or -1
+float BOTLIB_FirstLeft(const edict_t* self);	// bot_snfirst: seconds the rifle's first shot still waits
+const char* BOTLIB_DryName(const edict_t* self);	// what an empty gun led to
 #endif // _BOTLIB_H

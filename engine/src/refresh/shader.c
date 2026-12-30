@@ -479,8 +479,16 @@ static void write_fragment_shader(sizebuf_t *buf, glStateBits_t bits)
     if (gl_config.ver_es)
         GLSL(precision mediump float;)
 
-    if (bits & GLS_UNIFORM_MASK)
+    if (bits & GLS_UNIFORM_MASK) {
+#ifdef __EMSCRIPTEN__
+        // WebGL wants the block to have the vertex shader's precision
+        GLSL(precision highp float; precision highp int;)
         write_block(buf, bits);
+        GLSL(precision mediump float;)
+#else
+        write_block(buf, bits);
+#endif
+    }
 
     if (bits & GLS_CLASSIC_SKY) {
         GLSL(
@@ -1032,7 +1040,7 @@ void GL_UpdateBlurParams(void)
 
 static void gl_bloom_sigma_changed(cvar_t *self)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CVAR(gl_bloom_sigma_changed);
     GL_UpdateBlurParams();
 }
 

@@ -37,6 +37,7 @@ void S_Activate(void);
 void S_BeginRegistration(void);
 qhandle_t S_RegisterSound(const char *sample);
 void S_EndRegistration(void);
+void S_RetryMissing(void);
 
 #define MAX_RAW_SAMPLES     8192
 

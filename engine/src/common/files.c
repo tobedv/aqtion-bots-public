@@ -3536,6 +3536,28 @@ static void add_game_kpf(const char *dir)
 #endif
 }
 
+// for a pack that comes while the game runs; its files go before all others
+bool FS_AddPack(const char *path)
+{
+#if USE_ZLIB
+    searchpath_t *search;
+    pack_t *pack = load_zip_file(path);
+
+    if (!pack)
+        return false;
+
+    search = FS_Malloc(sizeof(*search));
+    search->mode = FS_PATH_GAME | FS_DIR_HOME;
+    search->filename[0] = 0;
+    search->pack = pack_get(pack);
+    search->next = fs_searchpaths;
+    fs_searchpaths = search;
+    return true;
+#else
+    return false;
+#endif
+}
+
 static void setup_base_paths(void)
 {
     add_game_kpf(sys_basedir->string);

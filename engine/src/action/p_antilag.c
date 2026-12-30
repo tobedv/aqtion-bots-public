@@ -90,7 +90,7 @@ void antilag_rewind_all(edict_t *ent)
 	edict_t *who;
 	antilag_t *state;
 	int i;
-	for (i = 1; i < game.maxclients; i++)
+	for (i = 1; i < game.maxclients + (practice_on != 0); i++)	// the last slot is left out; in practice a bot sits there
 	{
 		who = g_edicts + i;
 		if (!who->inuse)
@@ -152,7 +152,7 @@ void antilag_unmove_all(void)
 	edict_t *who;
 	antilag_t *state;
 	int i;
-	for (i = 1; i < game.maxclients; i++)
+	for (i = 1; i < game.maxclients + (practice_on != 0); i++)
 	{
 		who = g_edicts + i;
 		if (!who->inuse)

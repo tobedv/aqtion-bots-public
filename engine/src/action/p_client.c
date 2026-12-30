@@ -1809,6 +1809,8 @@ void player_die(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage
 	if (self->deadflag == DEAD_NO)
 	{
 		TELE_Death(self, attacker, meansOfDeath, locOfDeath);
+		if (practice_on)
+			PRACTICE_Death(self, attacker);
 #ifndef NO_BOTS
 		BOTLIB_PostKillNote(self, attacker);
 		BOTLIB_IntentDeath(self);
@@ -3272,7 +3274,9 @@ void PutClientInServer(edict_t * ent)
 		if (ent->bot.bot_type == BOT_TYPE_BOTLIB) // BOTLIB
 		{
 			BOTLIB_Init(ent); // Initialize all the bot variables
-			if (BOTLIB_RoleLoadout(ent)) {
+			if (practice_on) {
+				// the kit of the fight, below
+			} else if (BOTLIB_RoleLoadout(ent)) {
 				// pickup-style team loadout chosen (bot_loadouts 1)
 			} else if (!bot_personality->value) {
 				BOTLIB_SmartWeaponSelection(ent); // This is an excellent way to choose good weapon variety
@@ -3402,6 +3406,9 @@ void PutClientInServer(edict_t * ent)
 		Jmp_EquipClient(ent);
 		return;
 	}
+
+	if (practice_on)
+		PRACTICE_Loadout(ent);
 
 	// items up here so that the bandolier will change equipclient below
 	if (allitem->value)

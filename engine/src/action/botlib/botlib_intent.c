@@ -293,6 +293,7 @@ static void intent_route(edict_t *self, int node)
 		return;
 	}
 	stat_route_fail++;
+	DLOG(BOTLIB_DLogGoalEnd(self, "no-route"));
 	b->goal_node = INVALID;
 	b->node_list_count = 0;
 	b->state = BOT_MOVE_STATE_NAV;
@@ -369,6 +370,7 @@ static qboolean intent_route_model(edict_t *self, int node)
 		}
 	}
 	stat_route_fail++;
+	DLOG(BOTLIB_DLogGoalEnd(self, "no-route"));
 	b->goal_node = INVALID;
 	b->node_list_count = 0;
 	b->state = BOT_MOVE_STATE_NAV;
@@ -472,6 +474,7 @@ static qboolean intent_leave_sink(edict_t *self)
 			cur != INVALID && cur < numnodes ? reach_count(cur) : 0, numnodes, best, best != INVALID ? bd : 0.f);
 	if (best == INVALID)
 		return false;
+	DLOG(BOTLIB_DLogGoal(self, "dead-end"));
 	int to = nodes[best].links[0].targetNode;
 	b->node_list_count = 0;
 	if (to == INVALID || to >= numnodes || !BOTLIB_DijkstraPath(self, best, to, false))
@@ -500,6 +503,7 @@ qboolean BOTLIB_IntentModelOnward(edict_t *self)
 	const int n = nearest_node(pos);
 	if (n == INVALID || n == self->bot.current_node)
 		return false;
+	DLOG(BOTLIB_DLogGoal(self, "onward"));
 	self->bot.goal_node = INVALID;
 	BOTLIB_ModelRouteStart();
 	const qboolean ok = intent_route_model(self, n);
@@ -523,6 +527,7 @@ qboolean BOTLIB_IntentChainOnward(edict_t *self)
 		const int n = nearest_node(pos);
 		if (n != INVALID && n != goal && VectorDistance(nodes[n].origin, nodes[goal].origin) > 128.f)
 		{
+			DLOG(BOTLIB_DLogGoal(self, "chain-on"));
 			intent_route_extend(self, n);
 			if (b->goal_node != goal)
 				return true;
@@ -806,6 +811,7 @@ static qboolean height_route_low(const bot_t *b)
 
 static qboolean height_go(edict_t *self, int node, qboolean stay_up)
 {
+	DLOG(BOTLIB_DLogGoal(self, "height"));
 	self->bot.goal_node = INVALID;
 	if (stay_up)
 		BOTLIB_NAV_SetFloor(hgt.z);
@@ -1028,6 +1034,7 @@ static void intent_think(edict_t *self)
 	intent_gather(self, &in, tick);
 	const int edge_was = b->director.edge;
 	BOTLIB_DirectorRule(&in, &b->director, &b->intent);
+	DLOG(BOTLIB_DLogLayer(self, "rules"));
 	if (in.fightedge)
 		edge_count(b, &in, edge_was);
 	if (BOTLIB_ModelActive())
@@ -1037,6 +1044,7 @@ static void intent_think(edict_t *self)
 	}
 	if (BOTLIB_MoverBits())
 		BOTLIB_MoverIntent(self, &in, &b->intent);
+	DLOG(BOTLIB_DLogLayer(self, "player-steps"));
 	if (BOTLIB_LootRoute(self))	// bot_loot 4: on its way to a gun
 		return;
 
@@ -1121,11 +1129,17 @@ void BOTLIB_IntentArbiter(edict_t *self)
 	const bot_intent_t *i = &b->intent;
 
 	BOTLIB_FightMoveIntent(self, &b->intent);
+	DLOG(BOTLIB_DLogLayer(self, "fight-move"));
 	BOTLIB_CoverIntent(self, &b->intent);
+	DLOG(BOTLIB_DLogLayer(self, "cover"));
 	BOTLIB_PressIntent(self, &b->intent);
+	DLOG(BOTLIB_DLogLayer(self, "press"));
 	BOTLIB_PlantIntent(self, &b->intent);
+	DLOG(BOTLIB_DLogLayer(self, "plant"));
 	BOTLIB_BandIntent(self, &b->intent);
+	DLOG(BOTLIB_DLogLayer(self, "bandage"));
 	BOTLIB_FstopIntent(self, &b->intent);
+	DLOG(BOTLIB_DLogLayer(self, "fight-stop"));
 	BOTLIB_AIM_CombatBook(self);
 	if (lights_camera_action > 0)
 		BOTLIB_RememberEnemySide(self);		// map knowledge for the round, as BOTLIB_PositionHold kept it

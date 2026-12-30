@@ -827,6 +827,7 @@ void BOTLIB_Think(edict_t* self)
 	bot_input_t own_s0 = self->bot.bi, own_s1 = own_s0, own_s2 = own_s0, lm_s3 = own_s0;	// bot_tele_own / bot_lm snapshots of the move
 
 	//rekkie -- Fake Bot Client -- s
+	const char *fire_why = NULL;
 	BOTLIB_Think_Client(self);
 	//rekkie -- Fake Bot Client -- e
 
@@ -881,6 +882,7 @@ void BOTLIB_Think(edict_t* self)
 	if (level.framenum < 15) // Wait for a little before processing AI on a new map
 		goto end_think; // Skip bot logic
 
+	DLOG(BOTLIB_DLogStage(self, NULL));
 	BOTLIB_PersKillTailMask(self, true);	// bot_ktail 2 (botlib_pers.c); undone before the command is built
 	// Make decisions based on gamemode
 	BOTLIB_Think_Gamemode(self);
@@ -914,6 +916,7 @@ void BOTLIB_Think(edict_t* self)
 	if (BOTLIB_GapThink(self))	// bot_gapj: the jump owns the frame, moves included
 	{
 		BOTLIB_PersKillTailMask(self, false);
+		DLOG(BOTLIB_DLogFrame(self, NULL, NULL));
 		self->nextthink = level.framenum + 1;
 		return;
 	}
@@ -968,6 +971,8 @@ void BOTLIB_Think(edict_t* self)
 	}
 
 	BOTLIB_DrillRoute(self); // bot_drill: keep the drill bot on its route
+	if (practice_on)
+		PRACTICE_Route(self);
 	if (self->bot.state == BOT_MOVE_STATE_MOVE || self->bot.state == BOT_MOVE_STATE_WANDER || self->bot.state == BOT_MOVE_STATE_STAND)
 	{
 		if (!BOTLIB_FightSenseLadder(self))
@@ -983,6 +988,10 @@ void BOTLIB_Think(edict_t* self)
 			BOTLIB_AvoidObstacle(self); // sidestep poles and posts when forward progress stalls
 	}
 
+	if (practice_on)
+		PRACTICE_Walk(self, false);
+
+	DLOG(BOTLIB_DLogStage(self, "path"));
 	BOTLIB_TouchingLadder(self);
 	BOTLIB_Look(self, &ucmd);
 
@@ -1024,7 +1033,7 @@ void BOTLIB_Think(edict_t* self)
 	BOTLIB_AIM_Suppress(self);
 	BOTLIB_AIM_BeliefFire(self);
 
-	const char *fire_why = self->bot.aim.fire_why;	// NearCheck resets it
+	fire_why = self->bot.aim.fire_why;	// NearCheck resets it
 	BOTLIB_AIM_NearCheck(self);
 
 	// Combat movement runs for the whole engagement, including while line of
@@ -1044,6 +1053,9 @@ void BOTLIB_Think(edict_t* self)
 		BOTLIB_SniperOverwatch(self); // sniper holds a vantage point when nothing is happening
 		BOTLIB_PositionHold(self);    // everyone else: hold the lane after the opening, then hunt
 	}
+	if (practice_on)
+		PRACTICE_Walk(self, true);
+	DLOG(BOTLIB_DLogStage(self, "arbiter"));
 	BOTLIB_MvhBehindLate(self);	// bot_mvh 1: a rebuilt route that starts behind the bot goes on from the node after
 	// bot_tele_own: snapshots of the move after the arbiter, the guards, the persona pace and the stuck watchdog
 	own_s0 = self->bot.bi;
@@ -1059,10 +1071,12 @@ void BOTLIB_Think(edict_t* self)
 	BOTLIB_UpRangeStat(self);
 	GUARD_STEP("g_gaze");
 
+	DLOG(BOTLIB_DLogStage(self, "outnumbered"));
 	// Ledges: jump when the next node is a little higher and we're blocked
 	if (bot_aim->value && !BOTLIB_ModelLegOn(self))
 		BOTLIB_LedgeAssist(self);
 	GUARD_STEP("g_ledge");
+	DLOG(BOTLIB_DLogStage(self, "ledge"));
 
 	if (bot_linklog->value)
 		BOTLIB_LinkLog(self);
@@ -1073,11 +1087,13 @@ void BOTLIB_Think(edict_t* self)
 	GUARD_STEP("g_link");
 	BOTLIB_LadderStall(self);
 	GUARD_STEP("g_ladder");
+	DLOG(BOTLIB_DLogStage(self, "link"));
 
 	// Water: get out before anything else
 	if (bot_aim->value)
 		BOTLIB_WaterEscape(self);
 	GUARD_STEP("g_water");
+	DLOG(BOTLIB_DLogStage(self, "water"));
 	#undef GUARD_STEP
 
 	own_s1 = self->bot.bi;
@@ -1085,10 +1101,13 @@ void BOTLIB_Think(edict_t* self)
 	BOTLIB_PERSONA_ClonePause(self);
 	BOTLIB_PERSONA_Traits(self);
 	own_s2 = self->bot.bi;
+	DLOG(BOTLIB_DLogStage(self, "player-pause"));
 	const qboolean still_moved = BOTLIB_StillMove(self);	// bot_still 2: a stand in contact strafes instead
 
+	DLOG(BOTLIB_DLogStage(self, "keep-moving"));
 	// Stuck watchdog: overrides movement with a wiggle when a bot has stopped moving
 	BOTLIB_StuckWatchdog(self);
+	DLOG(BOTLIB_DLogStage(self, "unstick"));
 	lm_s3 = self->bot.bi;
 	if (TELE_OwnOn())
 	{
@@ -1159,13 +1178,17 @@ end_think:
 	const int lm_r = BOTLIB_LMCmd(self, &ucmd, LM_MOVED(lm_s3, own_s2) || LM_MOVED(own_s1, own_s0));
 	const qboolean protected_move = LM_MOVED(lm_s3, own_s2) || LM_MOVED(own_s1, own_s0);
 	#undef LM_MOVED
+	DLOG(BOTLIB_DLogCmd(self, &ucmd, NULL));
 	const usercmd_t own_lm = ucmd;
 	const usercmd_t own_c0 = ucmd;
 	BOTLIB_StrafeJumpCmd(self, &ucmd);
 	const usercmd_t own_c1 = ucmd;
 	BOTLIB_DryFire(self, &ucmd);
+	DLOG(BOTLIB_DLogCmd(self, &ucmd, "empty-gun"));
 	BOTLIB_WeapPistolCmd(self, &ucmd);	// bot_weap 16: the MK23's pause between shots
+	DLOG(BOTLIB_DLogCmd(self, &ucmd, "pistol-pause"));
 	BOTLIB_FightMoveCmd(self, &ucmd);
+	DLOG(BOTLIB_DLogCmd(self, &ucmd, "fight-step"));
 	if (TELE_OwnOn())
 	{
 		const qboolean fm = ucmd.forwardmove != own_c1.forwardmove || ucmd.sidemove != own_c1.sidemove || ucmd.upmove != own_c1.upmove;
@@ -1180,14 +1203,24 @@ end_think:
 	}
 	BOTLIB_HabCmd(self, &ucmd);	// bot_hab 16/32: crouch through a still spell at the player's rate
 	BOTLIB_LadderCmd(self, &ucmd);	// bot_lad 2: climb at people's rate
+	DLOG(BOTLIB_DLogCmd(self, &ucmd, "ladder"));
 	BOTLIB_PDropFire(self, &ucmd);	// bot_pdrop 64: no shot in the air on a drop
+	DLOG(BOTLIB_DLogCmd(self, &ucmd, "drop"));
 	BOTLIB_BandCmd(self, &ucmd, protected_move);	// bot_band 2: the bandage's walk
+	DLOG(BOTLIB_DLogCmd(self, &ucmd, "bandage"));
 	feedback_input(self, &ucmd, protected_move);
 	BOTLIB_ClimbView(self, &ucmd, view_yaw);
 	BOTLIB_EmptyCmd(self, &ucmd);	// bot_empty: a drawn knife is thrown
+	DLOG(BOTLIB_DLogCmd(self, &ucmd, "knife"));
 	BOTLIB_NadeCmd(self, &ucmd);	// bot_nade: his grenade has the last word on view, trigger and gun
+	DLOG(BOTLIB_DLogCmd(self, &ucmd, "grenade"));
 	BOTLIB_HandCmd(self, &ucmd);	// bot_hand: a turn round as people make it
+	DLOG(BOTLIB_DLogCmd(self, &ucmd, "turn"));
 	BOTLIB_GapGuard(self, &ucmd);	// bot_gapj 512: no step and no jump into a deadly hole
+	DLOG(BOTLIB_DLogCmd(self, &ucmd, "hole-guard"));
+	if (practice_on)
+		PRACTICE_Cmd(self, &ucmd);
+	DLOG(BOTLIB_DLogFrame(self, &ucmd, fire_why));
 	// bot_dclimb 4: a climb frame runs as sub-steps; bot_lad 2 + bot_lad_sub: a ladder frame; bot_subcmd: the layer's frames
 	if (!BOTLIB_ClimbThink(self, &ucmd) && !BOTLIB_LadderThink(self, &ucmd) && !BOTLIB_StairThink(self, &ucmd) && !BOTLIB_SubThink(self, &ucmd))
 		ClientThink(self, &ucmd);
@@ -1359,6 +1392,7 @@ void BOTLIB_Hear(edict_t *who, const vec3_t where, int kind)
 		{
 			a->heard_log = level.framenum;
 			a->heard_pending = true;
+			DLOG(BOTLIB_DLogHear(self, who, hear_name[kind], fuzzy));
 			if (bot_debug->value)
 				gi.dprintf("%s hears %s %s at ~[%.0f %.0f %.0f] (%.0f u)\n", self->client->pers.netname, who->client->pers.netname,
 					hear_name[kind], fuzzy[0], fuzzy[1], fuzzy[2], dist);

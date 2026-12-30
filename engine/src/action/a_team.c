@@ -1463,6 +1463,8 @@ void JoinTeam (edict_t * ent, int desired_team, int skip_menuclose)
 	oldTeam = ent->client->resp.team;
 	if (oldTeam == desired_team || ent->client->pers.mvdspec)
 		return;
+	if (practice_on && !PRACTICE_MayJoin(ent, desired_team))
+		return;
 
 #ifndef NO_BOTS
 	// Bots are always allowed to join their selected team.
@@ -2922,6 +2924,9 @@ int CheckTeamRules (void)
 	int winner = WINNER_NONE, i;
 	int checked_tie = 0;
 	char buf[1024];
+
+	if (PRACTICE_Frame())
+		return 0;
 
 	if (round_delay_time && use_tourney->value)
 	{

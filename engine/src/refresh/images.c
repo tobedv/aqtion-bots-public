@@ -791,7 +791,11 @@ static int my_jpeg_start_decompress(j_decompress_ptr cinfo, const byte *rawdata,
 
     jpeg_start_decompress(cinfo);
 
+#ifdef __EMSCRIPTEN__
+    if (cinfo->output_components != 3) {
+#else
     if (cinfo->output_components != 4) {
+#endif
         Com_SetLastError("Invalid number of color components");
         return Q_ERR_INVALID_FORMAT;
     }
@@ -851,6 +855,19 @@ IMG_LOAD(JPG)
         goto fail;
     }
 
+#ifdef __EMSCRIPTEN__
+    // the libjpeg of Emscripten gives RGB only
+    for (row = 0; row < cinfo.output_height; row++) {
+        byte *p = row_pointers[row];
+        for (int i = cinfo.output_width - 1; i >= 0; i--) {
+            p[i * 4 + 3] = 255;
+            p[i * 4 + 2] = p[i * 3 + 2];
+            p[i * 4 + 1] = p[i * 3 + 1];
+            p[i * 4 + 0] = p[i * 3 + 0];
+        }
+    }
+#endif
+
     *pic = pixels;
 fail:
     jpeg_destroy_decompress(&cinfo);
@@ -870,7 +887,11 @@ static int my_jpeg_compress(j_compress_ptr cinfo, JSAMPARRAY row_pointers, const
     cinfo->image_width = s->width;
     cinfo->image_height = s->height;
     cinfo->input_components = s->bpp;
+#ifdef __EMSCRIPTEN__
+    cinfo->in_color_space = JCS_RGB;
+#else
     cinfo->in_color_space = s->bpp == 4 ? JCS_EXT_RGBA : JCS_RGB;
+#endif
 
     jpeg_set_defaults(cinfo);
     jpeg_set_quality(cinfo, Q_clip(s->param, 0, 100), TRUE);
@@ -1341,7 +1362,7 @@ if no formats are available.
 */
 static void IMG_ScreenShot_f(void)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CMD(IMG_ScreenShot_f);
 #if USE_JPG || USE_PNG
     const char *s;
 
@@ -1393,7 +1414,7 @@ can be also specified, as well as quality and compression options.
 #if USE_TGA
 static void IMG_ScreenShotTGA_f(void)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CMD(IMG_ScreenShotTGA_f);
     if (Cmd_Argc() > 2) {
         Com_Printf("Usage: %s [name]\n", Cmd_Argv(0));
         return;
@@ -1406,7 +1427,7 @@ static void IMG_ScreenShotTGA_f(void)
 #if USE_JPG
 static void IMG_ScreenShotJPG_f(void)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CMD(IMG_ScreenShotJPG_f);
     int quality;
 
     if (Cmd_Argc() > 3) {
@@ -1427,7 +1448,7 @@ static void IMG_ScreenShotJPG_f(void)
 #if USE_PNG
 static void IMG_ScreenShotPNG_f(void)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CMD(IMG_ScreenShotPNG_f);
     int compression;
 
     if (Cmd_Argc() > 3) {
@@ -1748,7 +1769,7 @@ static void add_texture_format(imageformat_t fmt)
 
 static void r_texture_formats_changed(cvar_t *self)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CVAR(r_texture_formats_changed);
     const char *s;
 
     // reset the search order
@@ -2035,6 +2056,20 @@ static image_t *find_or_load_image(const char *name, size_t len,
 fail:
     print_error(name, flags, ret);
     return NULL;
+}
+
+// A pack has come during the game: what was not found before may be in it.
+void R_RetryMissing(void)
+{
+    image_t *image;
+    int i;
+
+    for (i = R_NUM_AUTO_IMG, image = r_images + i; i < r_numImages; i++, image++) {
+        if (!image->name[0] || image->upload_width || image->upload_height)
+            continue;
+        List_Remove(&image->entry);
+        memset(image, 0, sizeof(*image));
+    }
 }
 
 image_t *IMG_Find(const char *name, imagetype_t type, imageflags_t flags)

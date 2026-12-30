@@ -3033,6 +3033,8 @@ typedef struct bot_s
 	char radioLastHumanMsg[48];		// Get the lastest radio call from a real player on our team
 	//
 	qboolean radioReportKills;		// Flag if the bot reports its kills in radio and chat
+	int radioRound;					// bot_radio: the round (from 1) that radioRoundKills belongs to
+	int radioRoundKills;			// bot_radio: enemies killed and called this round
 	//
 	int lastChatTime;				// Last time the bot chatted
 
@@ -3453,6 +3455,7 @@ void TELE_Own(edict_t *self, int field, const char *val);	// val: a static strin
 void TELE_OwnFlush(edict_t *self);
 qboolean TELE_OwnSplit(void);
 const char *TELE_OwnLast(edict_t *self, int field);
+void TELE_Why(edict_t *self, int other, const char *topic, const char *val, int held);	// bot_tele_why: a 'why' row
 
 void Add_Frag(edict_t * ent, int mod);
 void Subtract_Frag (edict_t * ent);
@@ -3625,6 +3628,21 @@ typedef struct {
 	int bots[TEAM_TOP];
 	int clients;			// slots taken, bots and humans
 } portal_count_t;
+// botlib_practice.c: the practice modes, off unless practice is set
+extern int practice_on;
+qboolean PRACTICE_MayJoin(edict_t *ent, int team);
+qboolean PRACTICE_Frame(void);
+qboolean PRACTICE_Loadout(edict_t *ent);
+void PRACTICE_Death(edict_t *self, edict_t *attacker);
+void PRACTICE_Skill(edict_t *bot);
+void PRACTICE_Profile(edict_t *bot);
+float PRACTICE_Spread(const edict_t *bot);
+float PRACTICE_RifleErr(const edict_t *bot, qboolean tol);
+qboolean PRACTICE_NoScope(const edict_t *bot);
+void PRACTICE_Route(edict_t *self);
+void PRACTICE_Walk(edict_t *self, qboolean after);
+void PRACTICE_Cmd(edict_t *self, usercmd_t *ucmd);
+
 void Portal_Count(portal_count_t *pc);
 void Portal_RunFrame(void);
 void Portal_Scores(void);

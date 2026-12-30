@@ -59,6 +59,10 @@ thread never waits on the GPU.
 #ifdef __APPLE__
 #include <pthread/qos.h>
 #endif
+#ifdef __EMSCRIPTEN__
+#include "system/web.h"
+#include <emscripten.h>
+#endif
 
 unsigned r_eventtime;
 
@@ -105,6 +109,9 @@ typedef enum {
     JOB_FRAME,
     JOB_RELEASE,    // give up the GL context
     JOB_QUIT,
+#ifdef __EMSCRIPTEN_PTHREADS__
+    JOB_CALL,       // run rt.func
+#endif
 } job_t;
 
 typedef enum {
@@ -126,6 +133,11 @@ static struct {
     int             exec;       // arena the render thread replays
     vec3_t          light;      // R_LightPoint at the last world view
 
+#ifdef __EMSCRIPTEN_PTHREADS__
+    void            (*func)(void *);
+    void            *arg;
+#endif
+
     // the render thread writes these only while busy, the main thread
     // only while it is idle (busy/idle protocol)
     owner_t         owner;
@@ -145,7 +157,9 @@ static struct {
 
 static q_thread_local bool rt_self;
 
+#ifndef __EMSCRIPTEN_PTHREADS__
 static cvar_t *r_thread;
+#endif
 
 /*
 ===============================================================================
@@ -379,8 +393,50 @@ static void rt_run(job_t job)
     case JOB_QUIT:
         rt_drop_context(OWNER_RENDER);
         break;
+#ifdef __EMSCRIPTEN_PTHREADS__
+    case JOB_CALL:
+        rt.func(rt.arg);
+        break;
+#endif
     }
 }
+
+#ifdef __EMSCRIPTEN_PTHREADS__
+
+// The render thread lives in its event loop (src/web/threads.c), which calls
+// this for each job. Returns 0: there was none, 1: a picture, 2: another job.
+EMSCRIPTEN_KEEPALIVE int Web_RenderStep(void)
+{
+    static jmp_buf abort_point;
+    job_t job;
+
+    rt_self = true;
+    Com_EnterWorker(&abort_point);
+
+    pthread_mutex_lock(&rt.lock);
+    if (!rt.busy) {
+        pthread_mutex_unlock(&rt.lock);
+        return 0;
+    }
+    job = rt.job;
+    pthread_mutex_unlock(&rt.lock);
+
+    // as in rt_main
+    if (!setjmp(abort_point))
+        rt_run(job);
+
+    pthread_mutex_lock(&rt.lock);
+    rt.busy = false;
+    pthread_cond_signal(&rt.idle);
+    pthread_mutex_unlock(&rt.lock);
+
+    if (job != JOB_FRAME)
+        return 2;
+    NET_Wake();
+    return 1;
+}
+
+#else
 
 static void *rt_main(void *arg)
 {
@@ -418,6 +474,8 @@ static void *rt_main(void *arg)
     return NULL;
 }
 
+#endif
+
 static void rt_wait_locked(void)
 {
     while (rt.busy)
@@ -429,7 +487,11 @@ static void rt_post_locked(job_t job)
 {
     rt.job = job;
     rt.busy = true;
+#ifdef __EMSCRIPTEN_PTHREADS__
+    Web_WakeRender();
+#else
     pthread_cond_signal(&rt.work);
+#endif
 }
 
 void RT_Wait(void)
@@ -441,6 +503,69 @@ void RT_Wait(void)
     rt_wait_locked();
     pthread_mutex_unlock(&rt.lock);
 }
+
+#ifdef __EMSCRIPTEN_PTHREADS__
+
+// the context stays where it is; see RT_ACQUIRE_CVAR
+void RT_Acquire(void)
+{
+    RT_Wait();
+}
+
+// Main thread: run func on the render thread and wait for it. What it
+// printed comes out, and an error is raised, here.
+static void rt_call(void (*func)(void *), void *arg)
+{
+    pthread_mutex_lock(&rt.lock);
+    rt_wait_locked();
+    rt.func = func;
+    rt.arg = arg;
+    rt_post_locked(JOB_CALL);
+    rt_wait_locked();
+    pthread_mutex_unlock(&rt.lock);
+
+    Com_FlushWorker();
+}
+
+static void call_cmd(void *arg)
+{
+    (*(void (**)(void))arg)();
+}
+
+bool RT_ForwardCmd(void (*func)(void))
+{
+    if (rt_self)
+        return false;
+    rt_call(call_cmd, &func);
+    return true;
+}
+
+typedef struct {
+    void    (*func)(cvar_t *);
+    cvar_t  *self;
+} cvar_call_t;
+
+static void call_cvar(void *arg)
+{
+    cvar_call_t *c = arg;
+    c->func(c->self);
+}
+
+bool RT_ForwardCvar(void (*func)(cvar_t *), cvar_t *self)
+{
+    if (rt_self)
+        return false;
+    rt_call(call_cvar, &(cvar_call_t){ func, self });
+    return true;
+}
+
+void RT_WebStart(void)
+{
+    rt.owner = OWNER_RENDER;
+    rt.running = true;
+}
+
+#else
 
 void RT_Acquire(void)
 {
@@ -462,6 +587,8 @@ void RT_Acquire(void)
         Com_Error(ERR_FATAL, "Couldn't move the GL context to the main thread");
 }
 
+#endif
+
 static void rt_submit(void)
 {
     pthread_mutex_lock(&rt.lock);
@@ -472,12 +599,17 @@ static void rt_submit(void)
 
     pthread_mutex_lock(&rt.lock);
     rt.exec = rt.rec;
+#ifdef __EMSCRIPTEN_PTHREADS__
+    Web_PictureTaken();
+#endif
     rt_post_locked(JOB_FRAME);
     pthread_mutex_unlock(&rt.lock);
 
     rt.rec ^= 1;
     rt.arenas[rt.rec].cursize = 0;
 }
+
+#ifndef __EMSCRIPTEN_PTHREADS__
 
 static bool rt_start(void)
 {
@@ -563,6 +695,8 @@ static void rt_update(void)
     }
 }
 
+#endif
+
 /*
 ===============================================================================
 
@@ -582,6 +716,13 @@ bool R_FrameReady(void)
 {
     bool ready;
 
+#ifdef __EMSCRIPTEN_PTHREADS__
+    if (!Web_PictureWanted())
+        return false;
+#elif defined(__EMSCRIPTEN__)
+    return Web_DrawNow();
+#endif
+
     if (!rt.running)
         return true;
 
@@ -595,6 +736,138 @@ void R_WaitIdle(void)
 {
     RT_Wait();
 }
+
+#ifdef __EMSCRIPTEN_PTHREADS__
+
+/*
+Everything that isn't per-frame drawing runs on the render thread while the
+main thread waits. Called from the render thread itself (one of these inside
+another), it just runs.
+*/
+#define RT_ON_RENDER(func, arg) \
+    do { if (rt_self) func(arg); else rt_call(func, arg); } while (0)
+
+typedef struct {
+    bool            flag;
+    const char      *name;
+    imagetype_t     type;
+    imageflags_t    flags;
+    qhandle_t       handle;
+    float           rotate;
+    const vec_t     *axis;
+    int             w, h;
+    const uint32_t  *pic;
+} call_t;
+
+static void call_init(void *arg)
+{
+    call_t *c = arg;
+    c->flag = RB_Init(c->flag);
+}
+
+bool R_Init(bool total)
+{
+    call_t c = { .flag = total };
+    RT_ON_RENDER(call_init, &c);
+    return c.flag;
+}
+
+static void call_shutdown(void *arg)
+{
+    call_t *c = arg;
+    RB_Shutdown(c->flag);
+}
+
+void R_Shutdown(bool total)
+{
+    call_t c = { .flag = total };
+
+    // what was recorded of an unfinished frame goes with it
+    RT_Wait();
+    rt.arenas[rt.rec].cursize = 0;
+    rt.depth = 0;
+    RT_ON_RENDER(call_shutdown, &c);
+}
+
+static void call_begin_registration(void *arg)
+{
+    call_t *c = arg;
+    RB_BeginRegistration(c->name);
+}
+
+void R_BeginRegistration(const char *map)
+{
+    call_t c = { .name = map };
+    RT_ON_RENDER(call_begin_registration, &c);
+}
+
+static void call_register_model(void *arg)
+{
+    call_t *c = arg;
+    c->handle = RB_RegisterModel(c->name);
+}
+
+qhandle_t R_RegisterModel(const char *name)
+{
+    call_t c = { .name = name };
+    RT_ON_RENDER(call_register_model, &c);
+    return c.handle;
+}
+
+static void call_register_image(void *arg)
+{
+    call_t *c = arg;
+    c->handle = RB_RegisterImage(c->name, c->type, c->flags);
+}
+
+qhandle_t R_RegisterImage(const char *name, imagetype_t type, imageflags_t flags)
+{
+    call_t c = { .name = name, .type = type, .flags = flags };
+
+    // HUD code registers pics every frame; known ones need no GL
+    if (IMG_LookupHandle(name, type, flags, &c.handle))
+        return c.handle;
+
+    RT_ON_RENDER(call_register_image, &c);
+    return c.handle;
+}
+
+static void call_set_sky(void *arg)
+{
+    call_t *c = arg;
+    RB_SetSky(c->name, c->rotate, c->flag, c->axis);
+}
+
+void R_SetSky(const char *name, float rotate, bool autorotate, const vec3_t axis)
+{
+    call_t c = { .name = name, .rotate = rotate, .flag = autorotate, .axis = axis };
+    RT_ON_RENDER(call_set_sky, &c);
+}
+
+static void call_end_registration(void *arg)
+{
+    RB_EndRegistration();
+}
+
+void R_EndRegistration(void)
+{
+    RT_ON_RENDER(call_end_registration, NULL);
+}
+
+static void call_mode_changed(void *arg)
+{
+    call_t *c = arg;
+    Web_CanvasSize(c->w, c->h);
+    RB_ModeChanged(c->w, c->h, c->flags);
+}
+
+void R_ModeChanged(int width, int height, int flags)
+{
+    call_t c = { .w = width, .h = height, .flags = flags };
+    RT_ON_RENDER(call_mode_changed, &c);
+}
+
+#else
 
 bool R_Init(bool total)
 {
@@ -658,6 +931,8 @@ void R_ModeChanged(int width, int height, int flags)
     RB_ModeChanged(width, height, flags);
 }
 
+#endif
+
 r_opengl_config_t R_GetGLConfig(void)
 {
     RT_Wait();
@@ -678,10 +953,23 @@ void R_LightPoint(const vec3_t origin, vec3_t light)
     pthread_mutex_unlock(&rt.lock);
 }
 
+#ifdef __EMSCRIPTEN_PTHREADS__
+static void call_update_raw_pic(void *arg)
+{
+    call_t *c = arg;
+    RB_UpdateRawPic(c->w, c->h, c->pic);
+}
+#endif
+
 void R_UpdateRawPic(int pic_w, int pic_h, const uint32_t *pic)
 {
+#ifdef __EMSCRIPTEN_PTHREADS__
+    call_t c = { .w = pic_w, .h = pic_h, .pic = pic };
+    RT_ON_RENDER(call_update_raw_pic, &c);
+#else
     RT_Acquire();
     RB_UpdateRawPic(pic_w, pic_h, pic);
+#endif
 }
 
 void R_BeginFrame(void)
@@ -695,7 +983,9 @@ void R_BeginFrame(void)
         rt.depth = 0;
 
     if (!rt.depth) {
+#ifndef __EMSCRIPTEN_PTHREADS__
         rt_update();
+#endif
         rt.framenum = com_framenum;
     }
 

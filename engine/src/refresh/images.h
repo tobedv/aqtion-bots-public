@@ -65,6 +65,10 @@ typedef struct image_s {
     uint16_t        upload_width, upload_height; // after power of two and picmip
     unsigned        registration_sequence;
     unsigned        texnum, texnum2; // gl texture binding
+    byte            *lines; // source of a scope or crosshair, for GL_KeepLines()
+    uint16_t        source_width, source_height; // its size, not that of a picture it replaces
+    uint16_t        lines_width, lines_height; // size it was last checked for
+    bool            lines_lost; // at that size, so texnum2 is drawn instead
     float           sl, sh, tl, th;
     float           aspect;
 } image_t;

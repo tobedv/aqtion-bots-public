@@ -457,6 +457,9 @@ typedef struct {
     };
 
     GLuint buffer;
+#ifdef __EMSCRIPTEN__
+    GLuint index_buffer;
+#endif
 } model_t;
 
 // xyz[3] | color[1]  | st[2]    | lmst[2]
@@ -897,6 +900,7 @@ void GL_Blend(void);
 void Scrap_Upload(void);
 
 void GL_InitImages(void);
+bool GL_KeepLines(image_t *image, int width, int height);
 void GL_ShutdownImages(void);
 
 bool GL_InitFramebuffers(void);

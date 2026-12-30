@@ -1,0 +1,331 @@
+{
+ "scope": {
+  "cvar": "#scope",
+  "usual": "",
+  "options": [
+   {
+    "value": "",
+    "name": "Standard",
+    "image": "looks/scope0-0fdbe0ac2288.webp"
+   },
+   {
+    "value": "1",
+    "name": "Scope 1",
+    "image": "looks/scope1-ba8b2546c2f3.webp"
+   },
+   {
+    "value": "2",
+    "name": "Scope 2",
+    "image": "looks/scope2-e16b173775c0.webp"
+   },
+   {
+    "value": "3",
+    "name": "Scope 3",
+    "image": "looks/scope3-d03092249463.webp"
+   },
+   {
+    "value": "4",
+    "name": "Scope 4",
+    "image": "looks/scope4-8c2ebca2c20f.webp"
+   },
+   {
+    "value": "5",
+    "name": "Scope 5",
+    "image": "looks/scope5-cc4a6b0e14f9.webp"
+   },
+   {
+    "value": "6",
+    "name": "Scope 6",
+    "image": "looks/scope6-a2c3edcde4ca.webp"
+   },
+   {
+    "value": "7",
+    "name": "Scope 7",
+    "image": "looks/scope7-0878ba7a8001.webp"
+   },
+   {
+    "value": "8",
+    "name": "Scope 8",
+    "image": "looks/scope8-cd4f49859a39.webp"
+   },
+   {
+    "value": "9",
+    "name": "Scope 9",
+    "image": "looks/scope9-a150ca639a7a.webp"
+   },
+   {
+    "value": "10",
+    "name": "Scope 10",
+    "image": "looks/scope10-ed0e4d29e5b9.webp"
+   },
+   {
+    "value": "11",
+    "name": "Scope 11",
+    "image": "looks/scope11-022cb9c01802.webp"
+   },
+   {
+    "value": "12",
+    "name": "Scope 12",
+    "image": "looks/scope12-789a17d04850.webp"
+   },
+   {
+    "value": "13",
+    "name": "Scope 13",
+    "image": "looks/scope13-ac0a0e99d6be.webp"
+   },
+   {
+    "value": "14",
+    "name": "Scope 14",
+    "image": "looks/scope14-59cf0521c8c3.webp"
+   },
+   {
+    "value": "15",
+    "name": "Scope 15",
+    "image": "looks/scope15-e4a1a6205c89.webp"
+   },
+   {
+    "value": "16",
+    "name": "Scope 16",
+    "image": "looks/scope16-39cfd31fe92c.webp"
+   },
+   {
+    "value": "17",
+    "name": "Scope 17",
+    "image": "looks/scope17-b410ac02634f.webp"
+   },
+   {
+    "value": "18",
+    "name": "Scope 18",
+    "image": "looks/scope18-6ddd864d8c54.webp"
+   },
+   {
+    "value": "19",
+    "name": "Scope 19",
+    "image": "looks/scope19-97dcedb62bb5.webp"
+   },
+   {
+    "value": "20",
+    "name": "Scope 20",
+    "image": "looks/scope20-0fdbe0ac2288.webp"
+   }
+  ]
+ },
+ "crosshair": {
+  "cvar": "crosshair",
+  "usual": "1",
+  "options": [
+   {
+    "value": "1",
+    "name": "Crosshair 1",
+    "image": "looks/crosshair1-7ed89a172152.webp"
+   },
+   {
+    "value": "2",
+    "name": "Crosshair 2",
+    "image": "looks/crosshair2-51f05a0b5334.webp"
+   },
+   {
+    "value": "3",
+    "name": "Crosshair 3",
+    "image": "looks/crosshair3-d918c41dfa22.webp"
+   },
+   {
+    "value": "4",
+    "name": "Crosshair 4",
+    "image": "looks/crosshair4-1c318f81e382.webp"
+   },
+   {
+    "value": "5",
+    "name": "Crosshair 5",
+    "image": "looks/crosshair5-dc5b1bd49b41.webp"
+   },
+   {
+    "value": "6",
+    "name": "Crosshair 6",
+    "image": "looks/crosshair6-ed1c055614e6.webp"
+   },
+   {
+    "value": "7",
+    "name": "Crosshair 7",
+    "image": "looks/crosshair7-cae1202363e6.webp"
+   },
+   {
+    "value": "8",
+    "name": "Crosshair 8",
+    "image": "looks/crosshair8-8d2b3012c974.webp"
+   },
+   {
+    "value": "9",
+    "name": "Crosshair 9",
+    "image": "looks/crosshair9-1ac48823fc9b.webp"
+   },
+   {
+    "value": "10",
+    "name": "Crosshair 10",
+    "image": "looks/crosshair10-e82c545ae4f0.webp"
+   },
+   {
+    "value": "11",
+    "name": "Crosshair 11",
+    "image": "looks/crosshair11-90512dcbd81c.webp"
+   },
+   {
+    "value": "12",
+    "name": "Crosshair 12",
+    "image": "looks/crosshair12-e1ac44e27f0f.webp"
+   },
+   {
+    "value": "13",
+    "name": "Crosshair 13",
+    "image": "looks/crosshair13-5534539c0232.webp"
+   },
+   {
+    "value": "14",
+    "name": "Crosshair 14",
+    "image": "looks/crosshair14-f180edca5c4f.webp"
+   },
+   {
+    "value": "15",
+    "name": "Crosshair 15",
+    "image": "looks/crosshair15-5f224e3d3061.webp"
+   },
+   {
+    "value": "16",
+    "name": "Crosshair 16",
+    "image": "looks/crosshair16-da3d24a47bfc.webp"
+   },
+   {
+    "value": "17",
+    "name": "Crosshair 17",
+    "image": "looks/crosshair17-138647b2f3c6.webp"
+   },
+   {
+    "value": "18",
+    "name": "Crosshair 18",
+    "image": "looks/crosshair18-2a214e2c9289.webp"
+   },
+   {
+    "value": "19",
+    "name": "Crosshair 19",
+    "image": "looks/crosshair19-88c79d138609.webp"
+   },
+   {
+    "value": "20",
+    "name": "Crosshair 20",
+    "image": "looks/crosshair20-ab984409d974.webp"
+   }
+  ]
+ },
+ "numbers": {
+  "cvar": "#hudn",
+  "usual": "",
+  "options": [
+   {
+    "value": "",
+    "name": "Standard",
+    "image": "looks/numbers0-913663d9644d.webp"
+   },
+   {
+    "value": "1",
+    "name": "Numbers 1",
+    "image": "looks/numbers1-21f26f6ec5e8.webp"
+   },
+   {
+    "value": "2",
+    "name": "Numbers 2",
+    "image": "looks/numbers2-b6dd9e549cb8.webp"
+   },
+   {
+    "value": "3",
+    "name": "Numbers 3",
+    "image": "looks/numbers3-da20daacdeb2.webp"
+   },
+   {
+    "value": "4",
+    "name": "Numbers 4",
+    "image": "looks/numbers4-447b6e4778af.webp"
+   },
+   {
+    "value": "5",
+    "name": "Numbers 5",
+    "image": "looks/numbers5-d496b1cc845c.webp"
+   },
+   {
+    "value": "6",
+    "name": "Numbers 6",
+    "image": "looks/numbers6-9c7cd8641419.webp"
+   },
+   {
+    "value": "7",
+    "name": "Numbers 7",
+    "image": "looks/numbers7-75ef86881288.webp"
+   },
+   {
+    "value": "8",
+    "name": "Numbers 8",
+    "image": "looks/numbers8-fd9a08d200ee.webp"
+   },
+   {
+    "value": "9",
+    "name": "Numbers 9",
+    "image": "looks/numbers9-40be4ef96b87.webp"
+   },
+   {
+    "value": "10",
+    "name": "Numbers 10",
+    "image": "looks/numbers10-913663d9644d.webp"
+   }
+  ]
+ },
+ "icons": {
+  "cvar": "#hudi",
+  "usual": "",
+  "options": [
+   {
+    "value": "",
+    "name": "Standard",
+    "image": "looks/icons0-eb9d98093b13.webp"
+   },
+   {
+    "value": "1",
+    "name": "Icons 1",
+    "image": "looks/icons1-d943a8f95e45.webp"
+   },
+   {
+    "value": "2",
+    "name": "Icons 2",
+    "image": "looks/icons2-5946dd29c378.webp"
+   },
+   {
+    "value": "3",
+    "name": "Icons 3",
+    "image": "looks/icons3-4050599c3ab9.webp"
+   },
+   {
+    "value": "4",
+    "name": "Icons 4",
+    "image": "looks/icons4-353c595e12df.webp"
+   },
+   {
+    "value": "5",
+    "name": "Icons 5",
+    "image": "looks/icons5-db9b392e5fca.webp"
+   },
+   {
+    "value": "6",
+    "name": "Icons 6",
+    "image": "looks/icons6-76b1d3e9f205.webp"
+   },
+   {
+    "value": "7",
+    "name": "Icons 7",
+    "image": "looks/icons7-49e71cb9d820.webp"
+   },
+   {
+    "value": "8",
+    "name": "Icons 8",
+    "image": "looks/icons8-d88fd853287d.webp"
+   }
+  ]
+ }
+}

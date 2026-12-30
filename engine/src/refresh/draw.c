@@ -279,7 +279,18 @@ void R_SetScale(float scale)
 
 void R_DrawStretchPic(int x, int y, int w, int h, qhandle_t pic)
 {
-    const image_t *image = IMG_ForHandle(pic);
+    image_t *image = IMG_ForHandle(pic);
+
+    if (image->lines) {
+        // to the pixel, as a picture of the very size has to be
+        int width = Q_rint(w / draw.scale), height = Q_rint(h / draw.scale);
+        if (GL_KeepLines(image, width, height)) {
+            GL_StretchPic_(Q_rint(x / draw.scale) * draw.scale, Q_rint(y / draw.scale) * draw.scale,
+                           width * draw.scale, height * draw.scale, 0, 0, 1, 1,
+                           draw.colors[0].u32, image->texnum2, IF_TRANSPARENT);
+            return;
+        }
+    }
 
     GL_StretchPic(x, y, w, h, image->sl, image->tl, image->sh, image->th,
                   draw.colors[0].u32, image);

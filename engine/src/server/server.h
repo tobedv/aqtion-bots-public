@@ -545,6 +545,7 @@ extern cvar_t       *sv_pad_packets;
 #endif
 extern cvar_t       *sv_novis;
 extern cvar_t       *sv_lan_force_rate;
+extern cvar_t       *sv_split_pacing;
 extern cvar_t       *sv_calcpings_method;
 extern cvar_t       *sv_changemapcmd;
 extern cvar_t       *sv_max_download_size;

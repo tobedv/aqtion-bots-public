@@ -7297,7 +7297,10 @@ void BOTLIB_Wander(edict_t* self, usercmd_t* ucmd)
 		}
 
 		if (next_node_type == NODE_MOVE)
+		{
 			BOTLIB_StrafeJumpConsider(self);
+			DLOG(BOTLIB_DLogHop(self));
+		}
 		if (next_node_type == NODE_MOVE)
 			BOTLIB_PERSONA_Pace(self);
 

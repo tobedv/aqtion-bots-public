@@ -1958,7 +1958,7 @@ void R_EndFrame(void)
 
 static void GL_Strings_f(void)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CMD(GL_Strings_f);
     GLint integer = 0;
     GLfloat value = 0;
 
@@ -2012,7 +2012,7 @@ static size_t GL_ViewCluster_m(char *buffer, size_t size)
 
 static void gl_lightmap_changed(cvar_t *self)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CVAR(gl_lightmap_changed);
     lm.scale = Cvar_ClampValue(gl_coloredlightmaps, 0, 1);
     lm.comp = !(gl_config.caps & QGL_CAP_TEXTURE_BITS) ? GL_RGBA : lm.scale ? GL_RGB : GL_LUMINANCE;
     lm.add = 255 * Cvar_ClampValue(gl_brightness, -1, 1);
@@ -2025,14 +2025,14 @@ static void gl_lightmap_changed(cvar_t *self)
 
 static void gl_modulate_entities_changed(cvar_t *self)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CVAR(gl_modulate_entities_changed);
     gl_static.entity_modulate = Cvar_ClampValue(gl_modulate, 0, 1e6f);
     gl_static.entity_modulate *= Cvar_ClampValue(gl_modulate_entities, 0, 1e6f);
 }
 
 static void gl_modulate_changed(cvar_t *self)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CVAR(gl_modulate_changed);
     gl_lightmap_changed(self);
     gl_modulate_entities_changed(self);
 }
@@ -2040,20 +2040,20 @@ static void gl_modulate_changed(cvar_t *self)
 // ugly hack to reset sky
 static void gl_drawsky_changed(cvar_t *self)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CVAR(gl_drawsky_changed);
     if (gl_static.world.cache)
         CL_SetSky();
 }
 
 static void gl_novis_changed(cvar_t *self)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CVAR(gl_novis_changed);
     glr.viewcluster1 = glr.viewcluster2 = -2;
 }
 
 static void gl_swapinterval_changed(cvar_t *self)
 {
-    RT_Acquire();
+    RT_ACQUIRE_CVAR(gl_swapinterval_changed);
     if (vid && vid->swap_interval)
         vid->swap_interval(self->integer);
 }

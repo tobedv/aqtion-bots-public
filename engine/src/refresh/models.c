@@ -110,6 +110,9 @@ static void MOD_FreeAlias(model_t *model)
     Hunk_Free(&model->hunk);
 
     GL_DeleteBuffer(model->buffer);
+#ifdef __EMSCRIPTEN__
+    GL_DeleteBuffer(model->index_buffer);
+#endif
 
     // all memory is allocated on hunk if not using GPU lerp
     if (!gl_static.use_gpu_lerp)
@@ -1467,6 +1470,12 @@ static bool MOD_UploadBuffer(model_t *model)
     qglGenBuffers(1, &model->buffer);
     GL_BindBuffer(GL_ARRAY_BUFFER, model->buffer);
     qglBufferData(GL_ARRAY_BUFFER, model->hunk.cursize, model->hunk.base, GL_STATIC_DRAW);
+#ifdef __EMSCRIPTEN__
+    // WebGL: a buffer holds either vertices or indices
+    qglGenBuffers(1, &model->index_buffer);
+    GL_BindBuffer(GL_ELEMENT_ARRAY_BUFFER, model->index_buffer);
+    qglBufferData(GL_ELEMENT_ARRAY_BUFFER, model->hunk.cursize, model->hunk.base, GL_STATIC_DRAW);
+#endif
     if (GL_ShowErrors(__func__))
         return false;
 

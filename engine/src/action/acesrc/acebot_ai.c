@@ -210,6 +210,7 @@ void BOTLIB_PickLongRangeGoal(edict_t* self)
 {
 	if (BOTLIB_DrillGoal(self))
 		return;	// bot_drill: the rig's landing node
+	DLOG(BOTLIB_DLogGoal(self, "pick"));
 	const double t0 = BOTLIB_GoalPickStart();
 	if (!bot_pick_stats->value)
 		PickLongRangeGoal(self);

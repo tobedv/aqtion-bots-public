@@ -515,6 +515,7 @@ static void lg_end(edict_t *self, int cn, const char *why, unsigned long *count,
 	lg_bot_t *g = &lgb[cn];
 	const int s = g->going - 1;
 	(*count)++;
+	DLOG(BOTLIB_DLogLoot(self, "loot-end", why, -1.f, 0.f, lg[s].pos); BOTLIB_DLogGoalEnd(self, "loot-end"));
 	if (avoid)
 		g->avoid[s] = level.framenum + LG_AVOID * HZ;
 	if (loot_bits(self) & 2)
@@ -678,6 +679,7 @@ qboolean BOTLIB_LootRoute(edict_t *self)
 		g->thrown = g->routed = false;
 		lgs.go++;
 		lgs.passing += st > 1;
+		DLOG(BOTLIB_DLogLoot(self, "loot", st > 1 ? "in-passing" : "empty", bp, g->way, lg[best].pos));
 		if (loot_bits(self) & 2)
 			gi.dprintf("%s BOTLOOT go: bot %d gun %d state %d left %.2f, %.0f u away, way %.0f, %s%s, chance %.2f\n", self->client->pers.netname, cn, lg[best].kind, st, left,
 				VectorDistance(self->s.origin, lg[best].pos), g->way, g->seen[best] && now - g->seen[best] < HZ ? "in sight" : "out of sight", enemy ? ", enemy" : "", bp);
@@ -687,6 +689,7 @@ qboolean BOTLIB_LootRoute(edict_t *self)
 	if (!on && now >= g->route_next)
 	{
 		g->route_next = now + HZ / 2;
+		DLOG(BOTLIB_DLogGoal(self, "loot"));
 		on = lg_route(self, lg[s].node);
 		g->routed = g->routed || on;
 		if (!on && (g->fails++ == 0 || g->fails > 3))

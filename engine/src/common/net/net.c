@@ -648,6 +648,8 @@ static void NET_ErrorEvent(qsocket_t sock, const netadr_t *from,
 // include our wrappers to hide platfrom-specific details
 #ifdef _WIN32
 #include "win.h"
+#elif defined(__EMSCRIPTEN__)
+#include "web.h"
 #else
 #include "unix.h"
 #endif
@@ -731,7 +733,26 @@ int NET_Sleep(int msec)
     return ret;
 }
 
-#ifndef _WIN32
+#ifdef __EMSCRIPTEN__
+
+#define net_wake_init() (void)0
+
+void NET_Wake(void)
+{
+#ifdef __EMSCRIPTEN_PTHREADS__
+    Web_Wake();
+#endif
+}
+
+int NET_SleepUs(unsigned usec)
+{
+#ifdef __EMSCRIPTEN_PTHREADS__
+    Web_Sleep(usec);
+#endif
+    return io_numfds ? NET_Sleep(0) : 0;
+}
+
+#elif !defined(_WIN32)
 
 // NET_Wake writes a byte, NET_SleepUs selects on the other end
 static int net_wake_fds[2] = { -1, -1 };

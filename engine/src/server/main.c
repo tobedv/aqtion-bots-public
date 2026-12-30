@@ -79,6 +79,7 @@ cvar_t  *sv_frametime;          // >0: print frame/game time percentiles every N
 cvar_t  *sv_lan_force_rate;
 cvar_t  *sv_min_rate;
 cvar_t  *sv_max_rate;
+cvar_t  *sv_split_pacing;       // hold back the rest of a split frame by the rate
 cvar_t  *sv_calcpings_method;
 cvar_t  *sv_changemapcmd;
 cvar_t  *sv_max_download_size;
@@ -2940,6 +2941,7 @@ void SV_Init(void)
     sv_lan_force_rate = Cvar_Get("sv_lan_force_rate", "0", CVAR_LATCH);
     sv_min_rate = Cvar_Get("sv_min_rate", "15000", CVAR_LATCH);
     sv_max_rate = Cvar_Get("sv_max_rate", "60000", CVAR_LATCH);
+    sv_split_pacing = Cvar_Get("sv_split_pacing", "1", 0);
     sv_max_rate->changed = sv_min_rate->changed = sv_rate_changed;
     sv_max_rate->changed(sv_max_rate);
     sv_calcpings_method = Cvar_Get("sv_calcpings_method", "2", 0);

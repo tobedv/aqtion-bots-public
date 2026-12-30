@@ -47,6 +47,9 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #include "client/client.h"
 #include "server/server.h"
 #include "system/system.h"
+#ifdef __EMSCRIPTEN__
+#include "system/web.h"
+#endif
 #include "system/hunk.h"
 #include "system/pthread.h"
 
@@ -1201,6 +1204,11 @@ void Qcommon_Frame(void)
 #if USE_CLIENT
     // spin until msec is non-zero if running a client
     if (!dedicated->integer && !com_timedemo->integer) {
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+        // waiting is the page's business: it calls again
+        if (msec < 1 && !CL_ProcessEvents() && !Web_DrawNow())
+            return;
+#else
         while (msec < 1) {
             // Sleep on the sockets instead of spinning: a packet wakes
             // the loop at once, input is polled every slice, and the
@@ -1217,6 +1225,7 @@ void Qcommon_Frame(void)
             if (break_now)
                 break;
         }
+#endif
     }
 #endif
 

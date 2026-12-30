@@ -197,3 +197,13 @@ void BOTLIB_FirstShot(edict_t *self, edict_t *enemy)
 	if (j > 0 && j <= MAX_CLIENTS)
 		fs_s[i][j].fired = true;
 }
+
+float BOTLIB_FirstLeft(const edict_t *self)
+{
+	const int i = (int)(self - g_edicts), j = self->enemy ? (int)(self->enemy - g_edicts) : 0;
+	if (i <= 0 || i > MAX_CLIENTS || j <= 0 || j > MAX_CLIENTS)
+		return 0.f;
+	const fs_sight_t *s = &fs_s[i][j];
+	const int left = s->hold - (level.framenum - s->start);
+	return left > 0 ? left * FRAMETIME : 0.f;
+}

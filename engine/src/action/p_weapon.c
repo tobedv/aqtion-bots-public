@@ -2096,7 +2096,9 @@ static int AdjustSpreadStance(edict_t* ent, int spread);
 int AdjustSpread(edict_t* ent, int spread)
 {
 	static cvar_t *bot_spreadk, *bot_m4spreadk, *bot_m4spreadk_b;
-	const int s = AdjustSpreadStance(ent, spread);
+	int s = AdjustSpreadStance(ent, spread);
+	if (practice_on && ent->is_bot && ent->client)
+		s = (int)(s * PRACTICE_Spread(ent) + 0.5f);
 	if (!ent->is_bot || !ent->client || (ent->client->curr_weap != M4_NUM && ent->client->curr_weap != MP5_NUM))
 		return s;
 	if (!bot_spreadk)

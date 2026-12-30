@@ -520,6 +520,7 @@ void BOTLIB_StuckWatchdog(edict_t *self)
 	}
 
 	// Drop the current path and goal; Think_Gamemode will pick a new one
+	DLOG(BOTLIB_DLogGoalEnd(self, "stuck"));
 	b->goal_node = INVALID;
 	b->next_node = INVALID;
 	b->node_list_count = 0;
@@ -1693,6 +1694,7 @@ static void link_block(edict_t *self, int seconds, const char *why)
 		gi.dprintf("%s %s link %d -> %d at [%.0f %.0f %.0f], avoiding it for %ds\n", self->client->pers.netname, why,
 			b->current_node, b->next_node, self->s.origin[0], self->s.origin[1], self->s.origin[2], seconds);
 
+	DLOG(BOTLIB_DLogGoalEnd(self, "blocked"); BOTLIB_DLogJump(self, "blocked", why, "secs", seconds, b->next_node >= 0 && b->next_node < numnodes ? nodes[b->next_node].origin : NULL));
 	a->prog_next = INVALID;
 	int goal = b->goal_node;
 	b->node_travel_time = 0;

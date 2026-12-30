@@ -289,6 +289,8 @@ botlib_src = [
   'src/action/botlib/botlib_gapj.c',
   'src/action/botlib/botlib_predict.c',
   'src/action/botlib/botlib_drill.c',
+  'src/action/botlib/botlib_practice.c',
+  'src/action/botlib/botlib_dlog.c',
   'src/action/botlib/botlib_cmd.c',
   'src/action/botlib/botlib_communication.c',
   'src/action/botlib/botlib_ctf.c',
@@ -308,6 +310,7 @@ botlib_src = [
 cc = meson.get_compiler('c')
 
 win32 = host_machine.system() == 'windows'
+web = host_machine.system() == 'emscripten'
 x86 = host_machine.cpu_family() == 'x86'
 
 cpuremap = {
@@ -415,20 +418,28 @@ texture_formats = []
 
 fallback_opt = ['default_library=static']
 
+if web
+  zlib = declare_dependency(compile_args: '-sUSE_ZLIB=1', link_args: '-sUSE_ZLIB=1')
+else
 zlib = dependency('zlib',
   required:        get_option('zlib'),
   default_options: fallback_opt + [ 'tests=disabled', 'zlib-compat=true' ],
 )
+endif
 
 if not zlib.found()
   warning('zlib not found, client will be unable to connect to protocol 35 servers')
 endif
 
+if web
+  png = declare_dependency(compile_args: '-sUSE_LIBPNG=1', link_args: '-sUSE_LIBPNG=1')
+else
 png = dependency('libpng',
   version:         '>= 1.6.11',
   required:        get_option('libpng'),
   default_options: fallback_opt,
 )
+endif
 if png.found()
   texture_formats += 'png'
 endif
@@ -465,6 +476,8 @@ if host_machine.system() == 'darwin'
     default_options: fallback_opt + [ 'jpeg-turbo=disabled', 'tests=disabled' ],
     static: true
   )
+elif web
+  jpeg = declare_dependency(compile_args: '-sUSE_LIBJPEG=1', link_args: '-sUSE_LIBJPEG=1')
 else
 jpeg = dependency('libjpeg',
     required:        get_option('libjpeg'),
@@ -504,6 +517,7 @@ if openal.found()
 endif
 
 # libjansson required for botlib
+if not web
 jansson_dep = dependency('jansson',
   version:         '>= 2.8',
   fallback:        ['jansson', 'jansson_dep'],
@@ -512,6 +526,7 @@ jansson_dep = dependency('jansson',
 )
 if jansson_dep.found()
   game_deps += jansson_dep
+endif
 endif
 
 if not win32
@@ -566,6 +581,8 @@ endif
 
 if win32
   subdir('src/windows')
+elif web
+  subdir('src/web')
 else
   subdir('src/unix')
 endif
@@ -583,7 +600,7 @@ if get_option('client-ui')
   endif
 endif
 
-if get_option('software-sound').require(win32 or sdl2.found()).allowed()
+if get_option('software-sound').require(win32 or web or sdl2.found()).allowed()
   client_src += 'src/client/sound/dma.c'
   if sdl2.found()
     client_src += 'src/unix/sound/sdl.c'
@@ -687,6 +704,7 @@ executable('q2pro', common_src, client_src, refresh_src,
   install:               system_wide,
 )
 
+if not web
 executable('q2proded', common_src, server_src,
   dependencies:          common_deps + server_deps,
   include_directories:   inc_dirs,
@@ -708,6 +726,7 @@ shared_library('game' + cpu, action_src,
   install_dir:           libdir / get_option('base-game'),
   override_options:      get_option('game-build-options'),
 )
+endif
 
 config.set('REVISION',            meson.project_version().substring(1).split('~')[0].to_int())
 config.set_quoted('VERSION',      meson.project_version())

@@ -1,0 +1,22 @@
+AQ in the browser: how to build it
+
+  bash tools/aqweb/build.sh OUT        run from the folder that holds src/ and meson.build
+
+OUT/web is what a browser loads: the engine as WebAssembly, the page's code, the notices and release.json, which names them.
+OUT/relay is the program between browsers and game servers, for Linux on arm64.
+
+Needed: Emscripten 7.0.5 (emsdk), Meson, Ninja, Go 1.27.4 and Bun 1.4.4. The build fetches zlib, libpng and libjpeg (Emscripten's ports)
+and the Go modules in go.sum. The first lines of build.sh name its settings.
+
+VERSION, if it is there, has the engine's version and the commit of the client this source belongs to, the day that client was built, and
+the order in which its libraries were linked. The build gives the same files as that client with VERSION, these versions of the tools, and
+  - AQWEB_SOURCE set to the address in the client's own release.json, if it has one
+  - SOURCE_DATE_EPOCH set to a moment of that day (UTC), for the engine says when it was built
+  - the libraries in that order. Emscripten links them as the file system lists its folder tools/ports, which differs between computers:
+    if the engine comes out different, sort the list that read_ports in tools/ports/__init__.py goes through
+
+The game's files are not in here. packs.json lists the packs a client fetches (name, size, checksum), packs.py makes them from an installed
+game, looks.py makes the small pictures for the player's settings, and names.txt lists files the servers of recorded
+games asked for, which packs.py looks for too.
+
+The relay needs a key file shared with the site that signs its tickets (ticket/ticket.go); go run ./cmd/relay -h shows its settings.

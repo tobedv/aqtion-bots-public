@@ -512,6 +512,10 @@ extern const snddma_driver_t    snddma_wave;
 extern const snddma_driver_t    snddma_sdl;
 #endif
 
+#ifdef __EMSCRIPTEN__
+extern const snddma_driver_t    snddma_web;
+#endif
+
 static const snddma_driver_t *const s_drivers[] = {
 #ifdef _WIN32
     &snddma_dsound,
@@ -519,6 +523,9 @@ static const snddma_driver_t *const s_drivers[] = {
 #endif
 #if USE_SDL
     &snddma_sdl,
+#endif
+#ifdef __EMSCRIPTEN__
+    &snddma_web,
 #endif
     NULL
 };

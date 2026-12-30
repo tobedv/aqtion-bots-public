@@ -337,7 +337,47 @@ void BOTLIB_PrecacheRadioSounds(void)
 		bot_female_radio_msgs[i].sndIndex = gi.soundindex(path);
 	}
 }
+// bot_radio (default 0 = off), 1 = calls as people make them in pickups: each kill at once, by its number in the round, no "team
+// report in", and "cover me" and "taking fire" a quarter as often. In a 1v1 nothing changes.
+// bot_radio_b: team 2's value in a match of one side against the other (-1 = as bot_radio)
+static qboolean BOTLIB_RadioPeople(const edict_t* self)
+{
+	static cvar_t *bot_radio, *bot_radio_b;
+
+	if (!bot_radio)
+	{
+		bot_radio = gi.cvar("bot_radio", "0", 0);
+		bot_radio_b = gi.cvar("bot_radio_b", "-1", 0);
+	}
+	if (!(bot_radio_b->value >= 0.f && self->client->resp.team == TEAM2 ? bot_radio_b->value : bot_radio->value))
+		return false;
+	if (!(gameSettings & GS_ROUNDBASED))
+		return false;
+
+	for (int i = 0; i <= num_players; i++)
+	{
+		if (players[i] && players[i] != self && players[i]->client && OnSameTeam(self, players[i]))
+			return true;
+	}
+	return false;
+}
+
+static void BOTLIB_RadioSend(edict_t* ent, edict_t* partner, char* msg);
+
 void BOTLIB_RadioBroadcast(edict_t* ent, edict_t* partner, char* msg)
+{
+	// Dead shit doesn't broadcast
+	if (!IS_ALIVE(ent))
+		return;
+
+	// Check if the bot should communicate based on skill level
+	if (!BOTLIB_SkillChance((ent->bot.skill.communication + ent->bot.skill.teamwork)))
+		return;
+
+	BOTLIB_RadioSend(ent, partner, msg);
+}
+
+static void BOTLIB_RadioSend(edict_t* ent, edict_t* partner, char* msg)
 {
 	int j, i, msg_len, numSnds;
 	edict_t* other;
@@ -346,14 +386,6 @@ void BOTLIB_RadioBroadcast(edict_t* ent, edict_t* partner, char* msg)
 	char msgname_num[8], filteredmsg[48];
 	qboolean found = false;
 	radio_t* radio;
-
-	// Dead shit doesn't broadcast
-	if (!IS_ALIVE(ent))
-		return;
-
-	// Check if the bot should communicate based on skill level
-	if (!BOTLIB_SkillChance((ent->bot.skill.communication + ent->bot.skill.teamwork)))
-		return;
 
 	if (!teamplay->value)
 	{
@@ -626,6 +658,15 @@ void BOTLIB_Radio(edict_t* self, usercmd_t* ucmd)
 	//if (self->client->ps.pmove.pm_flags & PMF_DUCKED) return; // Don't wave when ducked
 	//if (self->client->anim_priority > ANIM_WAVE) return; // Don't wave when higher animation priority are active
 
+	const qboolean people = BOTLIB_RadioPeople(self);
+
+	if (people && self->bot.radioRound != game.roundNum + 1)
+	{
+		self->bot.radioRound = game.roundNum + 1;
+		self->bot.radioRoundKills = 0;
+		self->client->last_killed_target[0] = NULL; // Kills after the last round's end belong to no round
+	}
+
 	// Find how many bots on our team are alive
 	short bots_alive = 0;
 	for (int i = 0; i <= num_players; i++)
@@ -643,7 +684,7 @@ void BOTLIB_Radio(edict_t* self, usercmd_t* ucmd)
 	}
 
 	// CALLER: Team report in
-	if (self->bot.radioTeamReportedIn == false &&
+	if (!people && self->bot.radioTeamReportedIn == false &&
 		BOTLIB_EnemiesAlive(self) && //BOTLIB_AlliesAlive(self) && 
 		self->bot.see_enemies == false)
 	{
@@ -760,7 +801,9 @@ void BOTLIB_Radio(edict_t* self, usercmd_t* ucmd)
 			sprintf(buffer, " %c Bandaging [ %d%c ] %c", '\x04', self->health, '\x05', '\x04'); // Build string - 0x04 bandage symbol, 0x05 heart symbol
 			BOTLIB_Say(self, buffer, true);					// Say it
 
-			if (self->health > 75) // Taking fire
+			if (people && self->health > 50 && rand() % 4)
+				; // People seldom make these two calls
+			else if (self->health > 75) // Taking fire
 			{
 				self->bot.bi.radioflags |= RADIO_TAKING_FIRE;	// Wave
 				BOTLIB_RadioBroadcast(self, NULL, "taking_f");	// Sound
@@ -781,6 +824,31 @@ void BOTLIB_Radio(edict_t* self, usercmd_t* ucmd)
 	}
 
 	//BOTUT_Cmd_Say_f(self, "Equipped with %W and %I. Current health %H."); // Text
+
+	if (people)
+	{
+		int kills = BOTLIB_ReadKilledPlayers(self);
+
+		if (kills && IS_ALIVE(self))
+		{
+			BOTLIB_GetLastKilledTargets(self, kills, buffer);
+			BOTLIB_Say(self, buffer, true);
+
+			if (self->bot.radioReportKills && self->bot.see_enemies == false)
+				self->bot.bi.radioflags |= RADIO_ENEMY_DOWN; // Wave
+
+			self->client->radio_num_kills = 0;
+			for (int i = 0; i < kills; i++) // Two at once are two numbers, one after the other
+			{
+				char number[8] = "enemyd";
+
+				if (++self->bot.radioRoundKills <= 10)
+					Q_snprintf(number, sizeof(number), "%d", self->bot.radioRoundKills);
+				BOTLIB_RadioSend(self, NULL, number);
+			}
+		}
+		return;
+	}
 
 	// If one or more enemies have been killed, report them as enemy down
 	// Each report clears the list of enemies killed.

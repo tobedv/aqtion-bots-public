@@ -1179,7 +1179,7 @@ static qboolean tail_at_wall(const edict_t *self, int cn)
 // after the command's buttons are set: arm, hold or end the run past a loss (bot_ktail 4)
 void BOTLIB_PersLossTail(edict_t *self, usercmd_t *ucmd)
 {
-	const int bits = bot_ktail ? (int)bot_ktail->value : 0;
+	const int bits = BOTLIB_KTailOn();
 	const int cn = (int)(self - g_edicts);
 	const int tele = BOTLIB_TelePairOn();
 	if (!(bits & (4 | 32 | 64)) && !tele)

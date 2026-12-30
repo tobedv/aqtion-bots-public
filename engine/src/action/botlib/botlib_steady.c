@@ -74,10 +74,12 @@ int BOTLIB_SteadyBits(const edict_t *self)
 // 256 = a jump up that doesn't land from here starts again from the take-off, once; 512 = "no progress" also beside a ladder brush
 // 8192 = floor all round: every change of the way takes the time a person's keys take. A person's 8 ms commands need .1 to .2 s for a
 //        start, a stop, a corner or a turn round, one command of 100 ms does it at once (300 u/s within a tenth)
+// 16384 = with 32: over the lip of a hole slow enough to fall in. At 200 u/s a bot crosses a 29 u hole in the 8 u it falls, steps up
+//        the far side and turns round, every 0.3 s
 // 4096 = the spray that runs on past a lost or killed enemy ends at a wall within 100 units, after its first 0.2 s
 static cvar_t *bot_hand, *bot_hand_b, *bot_hand_gap, *bot_hand_room, *bot_hand_sharp;
 static struct { int side, side_at, side_seen, shut, open_at; qboolean open; } hd_s[MAX_CLIENTS + 1];
-static struct { int node; float z; qboolean hole; vec3_t mid; } hl_s[MAX_CLIENTS + 1];
+static struct { int node; float z, wide; qboolean hole; vec3_t mid; } hl_s[MAX_CLIENTS + 1];
 static struct { vec3_t v, out, w; int frame, seen; float gap; } he_s[MAX_CLIENTS + 1];
 
 static int hd_bits(const edict_t *self)
@@ -628,7 +630,7 @@ static qboolean hd_plain(edict_t *self, const usercmd_t *c, qboolean *line)
 #define HL_N 11
 #define HL_STEP 8.f
 
-static qboolean hl_find(edict_t *self, int node, vec3_t mid)
+static qboolean hl_find(edict_t *self, int node, vec3_t mid, float *wide)
 {
 	qboolean open[HL_N][HL_N];
 	const float *at = nodes[node].origin, z = self->s.origin[2];
@@ -648,7 +650,7 @@ static qboolean hl_find(edict_t *self, int node, vec3_t mid)
 		}
 	if (best > 3)
 		return false;
-	int qx[HL_N * HL_N], qy[HL_N * HL_N], n = 1, sx = 0, sy = 0;
+	int qx[HL_N * HL_N], qy[HL_N * HL_N], n = 1, sx = 0, sy = 0, x0 = bx, x1 = bx, y0 = by, y1 = by;
 	qx[0] = bx, qy[0] = by, open[bx][by] = false;
 	for (int i = 0; i < n; i++)
 	{
@@ -656,6 +658,7 @@ static qboolean hl_find(edict_t *self, int node, vec3_t mid)
 		if (x == 0 || y == 0 || x == HL_N - 1 || y == HL_N - 1)
 			return false;	// a ledge, not a hole
 		sx += x, sy += y;
+		x0 = min(x0, x), x1 = max(x1, x), y0 = min(y0, y), y1 = max(y1, y);
 		static const int dx[] = { 1, -1, 0, 0 }, dy[] = { 0, 0, 1, -1 };
 		for (int k = 0; k < 4; k++)
 			if (open[x + dx[k]][y + dy[k]])
@@ -664,6 +667,7 @@ static qboolean hl_find(edict_t *self, int node, vec3_t mid)
 				qx[n] = x + dx[k], qy[n] = y + dy[k], n++;
 			}
 	}
+	*wide = min(x1 - x0, y1 - y0) * HL_STEP;	// at least: the open floor ends within a step on both sides
 	VectorSet(mid, at[0] + ((float)sx / n - half) * HL_STEP, at[1] + ((float)sy / n - half) * HL_STEP, z);
 	return true;
 }
@@ -683,7 +687,7 @@ static qboolean hl_cmd(edict_t *self, usercmd_t *ucmd)
 	{
 		hl_s[i].node = nx;
 		hl_s[i].z = self->s.origin[2];
-		hl_s[i].hole = hl_find(self, nx, hl_s[i].mid);
+		hl_s[i].hole = hl_find(self, nx, hl_s[i].mid, &hl_s[i].wide);
 		if (hl_s[i].hole && bot_debug->value)
 			gi.dprintf("%s HANDHOLE link %d->%d node [%.0f %.0f] middle [%.0f %.0f]\n", self->client->pers.netname, cur, nx,
 				nodes[nx].origin[0], nodes[nx].origin[1], hl_s[i].mid[0], hl_s[i].mid[1]);
@@ -693,7 +697,14 @@ static qboolean hl_cmd(edict_t *self, usercmd_t *ucmd)
 	vec3_t d = { hl_s[i].mid[0] - self->s.origin[0], hl_s[i].mid[1] - self->s.origin[1], 0 }, v = { self->velocity[0], self->velocity[1], 0 }, a;
 	const float dist = VectorNormalize(d), sp = VectorNormalize(v);
 	const float rest = fmaxf(0.f, sp - 6.f * fmaxf(sp, 100.f) * ucmd->msec * 0.001f);
-	VectorScale(d, fminf(dist * 10.f, 200.f), a);
+	float go = fminf(dist * 10.f, 200.f);
+	if (hd_bits(self) & 16384)
+	{
+		// two tenths of falling clear a step: that long the way must stay within half the hole. Up to its lip as before
+		const float slow = Q_clipf(hl_s[i].wide * 2.5f, 40.f, 100.f);
+		go = fminf(go, fmaxf(slow, (dist - hl_s[i].wide * 0.5f - HL_STEP) * 10.f));
+	}
+	VectorScale(d, go, a);
 	VectorMA(a, -rest, v, a);
 	const float len = VectorNormalize(a);
 	*ucmd = hd_cmd(self, ucmd, a, fminf(len, 300.f));

@@ -643,6 +643,7 @@ void BOTLIB_PDropCmd(edict_t *self, usercmd_t *ucmd)
 		return;
 	if (!(BOTLIB_PDropBits() & 16) && self->health <= pd_bound[k] + bot_pdrop_margin->value)
 	{
+		DLOG(BOTLIB_DLogJump(self, "nodrop", "health", "cost", pd_bound[k], pd_land[k]); BOTLIB_DLogGoalEnd(self, "nodrop"));
 		pd_avoid(self, k, 10.f);
 		pd_replan(self);
 		return;
@@ -650,6 +651,7 @@ void BOTLIB_PDropCmd(edict_t *self, usercmd_t *ucmd)
 	// the guard kept refusing the move off this edge: give the link up for a while (a bot standing at the edge was STUCK)
 	if (pd_refuse[ei] >= (int)(1.5f * HZ))
 	{
+		DLOG(BOTLIB_DLogJump(self, "nodrop", "fall-guard", "cost", pd_bound[k], pd_land[k]); BOTLIB_DLogGoalEnd(self, "nodrop"));
 		pd_refuse[ei] = 0;
 		pd_avoid(self, k, 30.f);
 		pd_replan(self);
@@ -675,6 +677,7 @@ void BOTLIB_PDropCmd(edict_t *self, usercmd_t *ucmd)
 	// driven 3 s at this edge without going over (a step or a wall short of the take-off): give the link up
 	if (pd_arm_k[ei] == k && level.framenum - pd_arm_f[ei] <= HZ && level.framenum - pd_arm_t0[ei] > 3 * HZ)
 	{
+		DLOG(BOTLIB_DLogJump(self, "nodrop", "no-way-over", "cost", pd_bound[k], pd_land[k]); BOTLIB_DLogGoalEnd(self, "nodrop"));
 		pd_arm_k[ei] = -1;
 		pd_avoid(self, k, 30.f);
 		pd_replan(self);
@@ -831,4 +834,18 @@ void BOTLIB_PDropFrame(edict_t *self)
 				gi.dprintf("PDROP link %d %d->%d starts %lu landed %lu off %lu hp %lu\n", k, pd_from[k], pd_to[k], c_starts[k], c_made[k], c_off[k], c_dmg[k]);
 	}
 	next_print = level.framenum + 120 * HZ;
+}
+
+int BOTLIB_PDropState(const edict_t *self, vec3_t to, float *bound, qboolean *air)
+{
+	const int ei = (int)(self - g_edicts);
+	if (!pd_live())
+		return -1;
+	const int k = pd_air_k[ei] >= 0 ? pd_air_k[ei] : level.framenum - pd_arm_f[ei] <= 1 ? pd_arm_k[ei] : -1;
+	if (k < 0 || k >= pd_n)
+		return -1;
+	VectorCopy(pd_land[k], to);
+	*bound = pd_bound[k];
+	*air = pd_air_k[ei] >= 0;
+	return k;
 }

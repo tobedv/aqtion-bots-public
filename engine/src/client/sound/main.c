@@ -450,6 +450,14 @@ static sfx_t *S_RegisterSexedSound(int entnum, const char *base)
     return sfx;
 }
 
+// a file that was not there may be there now
+void S_RetryMissing(void)
+{
+    for (int i = 0; i < num_sfx; i++)
+        if (known_sfx[i].error == Q_ERR(ENOENT))
+            known_sfx[i].error = Q_ERR_SUCCESS;
+}
+
 static void S_RegisterSexedSounds(void)
 {
     int     sounds[MAX_SFX];

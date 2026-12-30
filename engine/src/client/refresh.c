@@ -239,6 +239,10 @@ extern const vid_driver_t   vid_x11;
 extern const vid_driver_t   vid_sdl;
 #endif
 
+#ifdef __EMSCRIPTEN__
+extern const vid_driver_t   vid_web;
+#endif
+
 static const vid_driver_t *const vid_drivers[] = {
 #ifdef _WIN32
     &vid_win32wgl,
@@ -254,6 +258,9 @@ static const vid_driver_t *const vid_drivers[] = {
 #endif
 #if USE_SDL
     &vid_sdl,
+#endif
+#ifdef __EMSCRIPTEN__
+    &vid_web,
 #endif
     NULL
 };

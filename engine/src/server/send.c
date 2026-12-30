@@ -834,6 +834,11 @@ static void write_datagram_new(client_t *client)
                                msg_write.data,
                                client->numpackets);
 
+    // With sv_split_pacing 0 the rest of a split frame goes at once. Paced by the rate it
+    // comes 20 to 45 ms late, and the client holds everybody still, then moves them in a jump.
+    while (client->netchan.fragment_pending && !sv_split_pacing->integer)
+        cursize += Netchan_TransmitNextFragment(&client->netchan);
+
     // record the size for rate estimation
     SV_CalcSendTime(client, cursize);
 

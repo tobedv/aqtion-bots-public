@@ -196,6 +196,11 @@ option('wayland',
   value: 'auto',
   description: 'Wayland video driver')
 
+option('web-threads',
+  type: 'boolean',
+  value: false,
+  description: 'Browser client with threads (only with src/web/emscripten.ini)')
+
 option('windows-crash-dumps',
   type: 'feature',
   value: 'auto',

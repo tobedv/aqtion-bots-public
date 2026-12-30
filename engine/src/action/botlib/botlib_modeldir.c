@@ -92,6 +92,9 @@ typedef struct
 	int lane_round, lane_spot, lane_id, lane_wp, lane_gain_frame, lane_skips, lane_nopath, lane_routed;	// lane_routed: the sample a lane route went out, -1 none since the last request
 	float lane_best;
 	int lane_end_frame, lane_end_why;	// the last lane's end, for the STUCK and BOTFALL lines
+	int why_enemy;					// bot_tele_why: the last hunt's enemy, how old his place was, by which rule
+	float why_age;
+	const char *why_code;
 	qboolean lane_reroute;				// bit 8: the next decision routes afresh
 	int lane_last_hard;					// bit 32: the waypoint the last hard-link skip left
 	// bot_snpos: the team sniper's post zone this round, while snp_on; snp_until the sample it is drawn again
@@ -1108,6 +1111,7 @@ static void goal5_step(slot_t *sl, bm_bot_t *b, const bm_row_t *r, const float *
 			(b->last_vis_frame < 0 || r->frame - b->last_vis_frame >= GOAL5_CONTACT_AFTER);
 		const float u = rnd(b);
 		sl->goal_zone = BM_SampleGoal(model, b, L, contact ? 1 : 0, u, zw);
+		DLOG(if (sl->goal_zone >= 0) BOTLIB_DLogModel(&g_edicts[sl - slots + 1], model, b, r, L, zw, &sl->d, sl->goal_zone, contact, false));
 		if (zw && pl_zw_n0 >= 0)
 		{
 			bm_zone_w_t *ww = (bm_zone_w_t *)zw;
@@ -2074,7 +2078,7 @@ static void lanes_round_start(const bm_row_t *r)
 	m.best_cost = 1e30f;
 	for (int i = 0; i < m.n; i++)
 		for (int j = 0; j < m.n; j++)
-			m.cost[i][j] = dist2d(bot[i]->s.origin, lanes_tab.pt[spot][drawn[j]][0]) + ((by_wpn && rifle[i] != rifle[j]) || claimed[i] != claimed[j] ? LANE_WPN_COST : 0.f) -
+			m.cost[i][j] = dist2d(bot[i]->s.origin, lanes_tab.pt[spot][drawn[j]][0]) + ((by_wpn && rifle[i] != rifle[j]) || claimed[i] != claimed[j] ? LANE_WPN_COST : 0.f) +
 				lanep_cost(hab[i][drawn[j]]);
 	if (!joint)
 		lane_search(&m, 0, 0.f);
@@ -2161,6 +2165,8 @@ static void lane_end(const edict_t *self, slot_t *sl, bm_bot_t *b, int frame, un
 {
 	sl->lane_end_why = why == &lst.finished ? 0 : why == &lst.contact ? 1 : why == &lst.timed ? 2 : why == &lst.stalled ? 3 : 4;
 	sl->lane_end_frame = frame;
+	DLOG(static const char *const why_name[] = { "lane-done", "lane-contact", "lane-timed", "lane-stalled", "lane-hunt" };
+		BOTLIB_DLogGoalEnd((edict_t *)self, why_name[sl->lane_end_why]));
 	if (lanes_bits() & 256)
 		gi.dprintf("LANEDBG end round %d slot %d lane %d.%d wp %d why %d frame %d\n", round_id, (int)(sl - slots), sl->lane_spot, sl->lane_id, sl->lane_wp,
 			sl->lane_end_why, frame);
@@ -4896,7 +4902,10 @@ static int snp_draw(const edict_t *self, int avoid, const float *target, const s
 		wsum += w;
 	}
 	if (target || wsum <= 0.f)
+	{
+		DLOG(BOTLIB_DLogDrawn(self, 1, -1, 0.f, NULL, false));
 		return best;
+	}
 	const float u = snz_rnd() * wsum;
 	float acc = 0.f;
 	for (int z = 0; z < model->Z && z < BM_SNZ_MAX_ZONES; z++)
@@ -4907,6 +4916,10 @@ static int snp_draw(const edict_t *self, int avoid, const float *target, const s
 			if (u < acc)
 				break;
 		}
+	DLOG(BOTLIB_DLogDrawn(self, 1, -1, 0.f, NULL, false);
+		for (int z = 0; z < model->Z && z < BM_SNZ_MAX_ZONES; z++)
+			if (wz[z] > 0.f)
+				BOTLIB_DLogDrawn(self, 1, z, wz[z], nodes[snz_node[z]].origin, z == best));
 	if (post_place && best >= 0 && u0 > 0.)
 	{
 		botlib_place_stats_t *pst = BOTLIB_PlaceStats();
@@ -5823,6 +5836,7 @@ static qboolean hunt_target(const edict_t *self, slot_t *sl, const bm_bot_t *b, 
 			}
 		}
 	}
+	DLOG(sl->why_enemy = tgt_enemy; sl->why_age = tgt_enemy >= 0 ? (r->frame - hunt2_mem[team][tgt_enemy].frame) * 0.1f : -1.f; sl->why_code = searching ? "hunt-search" : adv_go ? "hunt-go" : use_ahead ? "hunt-ahead" : "hunt-alone");
 	hst.decisions++;
 	ast.hunts += adv_go;
 	hst.ahead += use_ahead;
@@ -5867,6 +5881,7 @@ static void lane_open_fight(edict_t *self, slot_t *sl, const bot_intent_input_t 
 		sl->lane_route = false;
 		sl->route_pending = false;
 		out->has_target_pos = true;
+		DLOG(BOTLIB_DLogGoal(self, "lane-fight"));
 		VectorCopy(tg, out->target_pos);
 		VectorCopy(tg, sl->route_target);
 		sl->lane_routed = frame;
@@ -6109,6 +6124,7 @@ static void gap_apply(edict_t *self, slot_t *sl, const bot_intent_input_t *in, b
 	out->has_target_pos = true;
 	out->has_onward_pos = false;
 	VectorCopy(nodes[n].origin, out->target_pos);
+	DLOG(BOTLIB_DLogGoal(self, "mate-gap"));
 	sl->gap_until = frame + BM_COMMIT_SAMPLES;
 	// the model decides again once it is there, not on its way
 	if (sl->bot.next_decision < sl->gap_until)
@@ -6893,6 +6909,22 @@ void BOTLIB_ModelDirect(edict_t *self, const bot_intent_input_t *in, bot_intent_
 					VectorCopy(nodes[snz_node[sl->snp_zone]].origin, sl->route_target);
 				else if (sl->d.distance < ROUTE_MIN_DIST && sl->d.next_zone >= 0)
 					VectorSet(sl->route_target, (float)model->zone_centre[3 * sl->d.next_zone], (float)model->zone_centre[3 * sl->d.next_zone + 1], (float)model->zone_centre[3 * sl->d.next_zone + 2]);
+				DLOG(
+					const qboolean step = sl->d.distance >= ROUTE_MIN_DIST || sl->d.next_zone < 0;
+					const qboolean goal5 = !step && sl->goal_round == b->round && sl->goal_zone >= 0 && sl->goal_zone == sl->d.next_zone;
+					const qboolean own = !reach_route && !cdgo && !hunting && !open_route && !laning && !post_route;
+					BOTLIB_DLogPlan(self, reach_route ? "forced" : cdgo ? "countdown-drop" : hunting ? sl->why_code : open_route ? "opening" : place_route ? "place" : laning ? "lane" :
+						post_route ? "post" : reroute || lifted ? "reroute" : step ? "step" : goal5 ? "goal5" : "zone");
+					if (hunting)
+						BOTLIB_DLogHunt(self, sl->why_enemy, sl->why_age, hunt_pos, row.mates_alive, row.enemies_alive);
+					else if (own && (place_route || goal5))
+						BOTLIB_DLogUseDrawn(self, 0);
+					else if (own)
+						BOTLIB_DLogModel(self, model, b, &row, L, zw, &sl->d, -1, false, step);
+					else if (laning)
+						BOTLIB_DLogGoalNum(self, true, "lane", (float)sl->lane_id), BOTLIB_DLogGoalNum(self, true, "wp", (float)sl->lane_wp);
+					else if (post_route)
+						BOTLIB_DLogUseDrawn(self, 1));
 				// bot_model_hopexec: a chain near its route's end takes the new route, which it runs on along
 				const qboolean chain_end = bot_model_hopexec->value && in->chain_active && in->has_path && in->goal_dist < HOPEXEC_ROUTE_END;
 				// a post's route is the post's: a running route that only heads the same way goes somewhere else
@@ -6932,6 +6964,7 @@ void BOTLIB_ModelDirect(edict_t *self, const bot_intent_input_t *in, bot_intent_
 	if (sl->cd_on && sl->cd_route && sl->has_decision && !won && !fight)
 	{
 		VectorCopy(nodes[sl->cd_to].origin, sl->route_target);
+		DLOG(BOTLIB_DLogPlan(self, "countdown-drop"));
 		sl->route_pending = true;
 		sl->cd_route = false;
 	}
@@ -6939,6 +6972,7 @@ void BOTLIB_ModelDirect(edict_t *self, const bot_intent_input_t *in, bot_intent_
 	else if (lane_live && sl->lane_route && sl->has_decision && !won && !fight)
 	{
 		VectorCopy(lane_target(sl), sl->route_target);
+		DLOG(BOTLIB_DLogPlan(self, "lane"); BOTLIB_DLogGoalNum(self, true, "lane", (float)sl->lane_id); BOTLIB_DLogGoalNum(self, true, "wp", (float)sl->lane_wp));
 		sl->route_pending = true;
 		sl->lane_route = false;
 	}
@@ -6947,6 +6981,7 @@ void BOTLIB_ModelDirect(edict_t *self, const bot_intent_input_t *in, bot_intent_
 	if (sl->has_decision && !won && !fight && bot_model->value != 2)	// 2: think and log, the rule director plays
 	{
 		apply_decision(self, sl, in, out, (b->next_decision - frame) * tick, frame);
+		DLOG(BOTLIB_DLogLayer(self, sl->adv_pick == ADV_HOLD && sl->hunt_on == false && sl->d.hold ? "wait-for-him" : "model"));
 		self->bot.director.hold_until = 0;	// its stops are the rule director's own, and would still stand when a fight hands it the bot back
 		if (sl->route_pending && route_slot_free() && self->groundentity && !self->bot.touching_ladder)
 		{
@@ -6958,6 +6993,7 @@ void BOTLIB_ModelDirect(edict_t *self, const bot_intent_input_t *in, bot_intent_
 				sl->rc_req_frame = frame;
 			}
 			out->has_target_pos = true;
+			DLOG(BOTLIB_DLogGoal(self, NULL));
 			VectorCopy(sl->route_target, out->target_pos);
 			if (sl->hunt_on && bot_huntnav->value)
 				sl->hunt_route_frame = level.framenum;
@@ -7009,7 +7045,10 @@ void BOTLIB_ModelDirect(edict_t *self, const bot_intent_input_t *in, bot_intent_
 			out->dodge = INTENT_DODGE_NONE;
 		}
 		if (bot_mate_gap->value && ((int)bot_mate_gap->value & 1) && row.t >= 0.f && row.vis_n == 0)
+		{
 			gap_apply(self, sl, in, out, frame);
+			DLOG(BOTLIB_DLogLayer(self, "mate-gap"));
+		}
 		if (((int)bot_model_hunt->value & 32) && sl->hunt_on && out->speed != INTENT_STOP && self->groundentity && !self->bot.touching_ladder)
 		{
 			const float dx = sl->hunt_pos[0] - self->s.origin[0], dy = sl->hunt_pos[1] - self->s.origin[1];
@@ -7049,7 +7088,9 @@ void BOTLIB_ModelDirect(edict_t *self, const bot_intent_input_t *in, bot_intent_
 		rc.hunting = sl->hunt_on;
 		rc.sniper_post = post;
 		rc.route_free = route_slot_free() && self->groundentity && !self->bot.touching_ladder;
+		DLOG(BOTLIB_DLogLayer(self, "hunt-walk"));
 		const int rr = BOTLIB_React(self, &rc, out);
+		DLOG(BOTLIB_DLogLayer(self, "react"));
 		if (rr & REACT_ROUTED)
 			route_slot_take();
 		if (rr)

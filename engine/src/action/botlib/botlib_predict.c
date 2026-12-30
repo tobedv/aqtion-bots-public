@@ -3220,6 +3220,7 @@ static void sj_end(edict_t *self, sj_t *s, const char *why, qboolean aborted)
 			s->npts > 0 ? s->cum[s->npts - 1] : 0.f, s->pldz, s->plsp, s->pdev };
 		BOTLIB_SjxEnd(self, s->hops, s->max_hops, s->start_speed, s->peak, s->pcap, why, ex);
 	}
+	DLOG(BOTLIB_DLogJump(self, aborted ? "chain-stop" : "chain-end", why, "hops", s->hops, NULL));
 	sj_stat_chains++;
 	if (aborted)
 		sj_stat_aborts++;
@@ -3361,6 +3362,16 @@ qboolean BOTLIB_MoveTune(void)
 	return c->value != 0;
 }
 
+// bot_tele_why: a chain was asked for and what kept it from starting
+void BOTLIB_DLogHop(edict_t *self)
+{
+	const sj_t *s = &sj[(int)(self - g_edicts)];
+	static const char *const why[] = { NULL, NULL, NULL, NULL, "body", "state", "no-step", "too-slow", "no-straight-run", "wrong-heading", NULL };
+	const qboolean asked = !s->active && self->bot.intent.speed == INTENT_HOP && self->bot.intent.hop_allowed && s->why >= 0 && s->why <= SJW_STARTED;
+	if (!asked || s->why != SJW_TIMER)	// the timer only spaces the tries: the reason before it stands
+		BOTLIB_DLogNoChain(self, asked ? why[s->why] : NULL);
+}
+
 // Called from the travel code while the next link is plain walking
 void BOTLIB_StrafeJumpConsider(edict_t *self)
 {
@@ -3473,6 +3484,7 @@ void BOTLIB_StrafeJumpConsider(edict_t *self)
 	if (random() > p)
 	{
 		sj_gate[8]++;
+		DLOG(BOTLIB_DLogJump(self, "nochain", "chance", "p", p, NULL));
 		s->next_try = level.framenum + (int)((tvp >= 0.f ? TV_HOP_RETRY / hx : pre || hopfree ? 0.6f : tune ? 1.5f : 2.5f) / xf / afk * HZ);
 		return;
 	}
@@ -3503,6 +3515,7 @@ void BOTLIB_StrafeJumpConsider(edict_t *self)
 	s->deadline = level.framenum + (int)((s->max_hops * 1.3f + 1.0f) * HZ);
 	s->active = true;
 	s->why = SJW_STARTED;
+	DLOG(BOTLIB_DLogJump(self, "chain", NULL, "hops", s->max_hops, NULL));
 	if (pre)
 		sj_stat_pre_chains++;
 }
@@ -3846,13 +3859,18 @@ void BOTLIB_StrafeJumpCmd(edict_t *self, usercmd_t *ucmd)
 		const qboolean yw = ucmd->angles[YAW] != c0.angles[YAW];
 		TELE_Own(self, TOWN_MCMD, yw ? (mv ? "sj_move_yaw" : "sj_yaw") : mv ? "sj_move" : BOTLIB_StrafeJumpActive(self) ? "chain" : "-");
 	}
+	DLOG(BOTLIB_DLogCmd(self, ucmd, "chain"));
 	BOTLIB_PDropCmd(self, ucmd);	// bot_pdrop 2: people's drop off the edge (the fall guard checks it, bot_pdrop 4)
+	DLOG(BOTLIB_DLogCmd(self, ucmd, "drop"));
 	BOTLIB_FallGuard(self, ucmd);
+	DLOG(BOTLIB_DLogCmd(self, ucmd, "fall-guard"));
 	BOTLIB_LadderBack(self, ucmd);
 	BOTLIB_LadderExit(self, ucmd);
 	BOTLIB_LipGrab(self, ucmd);
 	BOTLIB_LadderStallCmd(self, ucmd);
+	DLOG(BOTLIB_DLogCmd(self, ucmd, "ladder"));
 	rp_cmd(self, ucmd);
+	DLOG(BOTLIB_DLogCmd(self, ucmd, "climb"));
 	BOTLIB_FallTrack(self, ucmd);
 }
 

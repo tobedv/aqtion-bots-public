@@ -620,6 +620,7 @@ int BOTLIB_React(edict_t *self, bot_react_ctx_t *c, bot_intent_t *out)
 			if (go)
 			{
 				route_to(out, r, p, now + (r->mo_until - now) / 2);
+				DLOG(BOTLIB_DLogGoal(self, r->mo_kind == RC_KILL ? "after-kill" : "after-lost"));
 				no_settle(out, c);
 				ret |= REACT_ROUTED;
 				c->next_decision_at = now + (r->mo_until - now) / 2;
@@ -668,6 +669,7 @@ int BOTLIB_React(edict_t *self, bot_react_ctx_t *c, bot_intent_t *out)
 				r->push_last = now;
 				r->push_until = now + PUSH_S * HZ;
 				route_to(out, r, p, r->push_until);
+				DLOG(BOTLIB_DLogGoal(self, "push"));
 				no_settle(out, c);
 				ret |= REACT_ROUTED | (c->sniper_post ? REACT_ENDPOST : 0);
 				c->next_decision_at = r->push_until;
@@ -729,6 +731,7 @@ int BOTLIB_React(edict_t *self, bot_react_ctx_t *c, bot_intent_t *out)
 			if (got && crowd(self, p) >= SPACE_R && d2(p, t) < 800.f)
 			{
 				route_to(out, r, p, model_routing ? 0 : now + 2 * HZ);
+				DLOG(BOTLIB_DLogGoal(self, "mate-space"));
 				if (model_routing)
 					rst.retargets++;
 				else

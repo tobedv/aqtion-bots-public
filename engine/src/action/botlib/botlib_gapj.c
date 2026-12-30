@@ -1566,6 +1566,7 @@ static void gj_end(edict_t *self, gj_bot_t *b, const char *what)
 		gi.dprintf("GAPJ end bot %d jump %d %s t %.1f form %d in %.0f stops %d plan d %d h %.0f s %.0f g %.2f a %.0f f %d side %d replans %d take-off %.0f u/s at %.0f %.0f %.0f hp %d lca %d shot %d\n",
 			(int)(self - g_edicts), b->k, what, (level.framenum - b->t0) / (float)HZ, b->plan.m, b->in_v, b->stops, b->plan.d, b->plan.h, b->plan.s, b->plan.g, b->plan.a, b->plan.f, b->plan.s0, b->replans,
 			b->take_v, self->s.origin[0], self->s.origin[1], self->s.origin[2], self->health - b->hp0, lights_camera_action, b->shot);
+	DLOG(BOTLIB_DLogJump(self, "gap-end", what, "plans", b->cand, gj[b->k].land); BOTLIB_DLogGoalEnd(self, "gap"));
 	if (gj_price[b->k].ladder && self->groundentity)
 		self->bot.touching_ladder = false;	// last looked at on the rungs
 	if (gj_price[b->k].step && what[0] == 'l')
@@ -2591,4 +2592,14 @@ qboolean BOTLIB_GapThink(edict_t *self)
 				gj_no[k].place, gj_no[k].health, gj_no[k].enemy, gj_no[k].landing, gj_no[k].mate);
 	}
 	return true;
+}
+
+int BOTLIB_GapState(const edict_t *self, vec3_t to, int *phase)
+{
+	const gj_bot_t *b = &gj_bot[self - g_edicts];
+	if (!gj_n || strcmp(gj_map, level.mapname) || b->phase == GJ_OFF || level.framenum - b->last_frame > 1)
+		return -1;
+	VectorCopy(gj[b->k].land, to);
+	*phase = b->phase;
+	return b->k;
 }

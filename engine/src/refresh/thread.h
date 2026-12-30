@@ -99,6 +99,20 @@ extern unsigned r_eventtime;
 // until it submits the next frame. No-op without the render thread.
 void    RT_Acquire(void);
 
+// A GL context in a browser can't change threads. There the render thread
+// has it from start to end, and what a callback or a command does with GL
+// runs over there while the main thread waits: these take the place of
+// RT_Acquire as the first statement of such a function.
+#ifdef __EMSCRIPTEN_PTHREADS__
+bool    RT_ForwardCmd(void (*func)(void));
+bool    RT_ForwardCvar(void (*func)(cvar_t *), cvar_t *self);
+#define RT_ACQUIRE_CMD(func)    if (RT_ForwardCmd(func)) return
+#define RT_ACQUIRE_CVAR(func)   if (RT_ForwardCvar(func, self)) return
+#else
+#define RT_ACQUIRE_CMD(func)    RT_Acquire()
+#define RT_ACQUIRE_CVAR(func)   RT_Acquire()
+#endif
+
 // Main thread: wait for the render thread to go idle, leaving the
 // context where it is. For CPU-side renderer state the render thread
 // reads or writes, with the same exclusivity as RT_Acquire.
