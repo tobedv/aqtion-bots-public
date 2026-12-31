@@ -871,6 +871,8 @@ void InitGame( void )
 	bot_persona_snipekeep = gi.cvar("bot_persona_snipekeep", "0.97", 0); // 0.97 = rc-4 (2026-11-20). chance a new round keeps last round's team sniper (#328)
 	bot_persona_pace = gi.cvar("bot_persona_pace", "1", 0); // 1 = golden-11 (#331, #342): acts only on persona bots, bot_persona 1 or 2 (#333). 0 = off (golden-10)
 	bot_climb = gi.cvar("bot_climb", "26", 0); // 26 = all bits, see g_main.c (#215, #232)
+	bot_nodefeet = gi.cvar("bot_nodefeet", "0", 0);
+	bot_noswing = gi.cvar("bot_noswing", "0", 0);
 	bot_goalarrive = gi.cvar("bot_goalarrive", "1", 0); // (#226)
 	bot_ladderback = gi.cvar("bot_ladderback", "1", 0); // (#210, #224, #232)
 	bot_stuckmoving = gi.cvar("bot_stuckmoving", "1", 0); // 1 = v2 model path (#273, #288). 0 = off (#266)

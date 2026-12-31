@@ -268,6 +268,7 @@ void BOTLIB_LadderStall(edict_t* self);			// bot_ladderstall: avoid a ladder lin
 qboolean BOTLIB_LadderStallAvoided(edict_t* ent, int from, int to);	// bot_ladderstall: the avoided link is a ladder that gave no height (priced out, not just dearer)
 qboolean BOTLIB_LadderStallBlocked(edict_t* ent, int from, int to);	// bot_ladderstall 2: the rung of a repeated stall is cut from this bot's graph
 void BOTLIB_LadderStallCmd(edict_t* self, usercmd_t* ucmd);	// bot_ladderstall 2: climb down after a repeated stall
+void BOTLIB_NoSwing(edict_t* self);				// bot_noswing
 void BOTLIB_LinkProgress(edict_t* self);			// Mark a link with no progress temporarily bad for this bot and re-path
 void BOTLIB_LinkBlock(edict_t* self, int seconds, const char* why);		// Avoid the link the bot is on for a while and re-path
 qboolean BOTLIB_LinkAvoided(edict_t* ent, int from, int to);	// Path cost hook: link is on this bot's temporary avoid list

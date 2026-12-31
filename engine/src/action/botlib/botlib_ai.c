@@ -1082,6 +1082,8 @@ void BOTLIB_Think(edict_t* self)
 		BOTLIB_LinkLog(self);
 
 	// Blocked link: no progress for ~1.5 s marks it temporarily bad and re-paths
+	if (bot_noswing->value && bot_aim->value && !BOTLIB_ModelLegOn(self))
+		BOTLIB_NoSwing(self);
 	if (bot_aim->value && !BOTLIB_ModelLegOn(self))
 		BOTLIB_LinkProgress(self);
 	GUARD_STEP("g_link");

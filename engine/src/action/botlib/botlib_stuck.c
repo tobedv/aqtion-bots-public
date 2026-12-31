@@ -1744,6 +1744,81 @@ void BOTLIB_LinkLog(edict_t *self)
 			b->state, b->bi.speed, b->bi.actionflags, (int)b->stuck_wander_time, (int)b->move_wander_time, b->aim.engaged, b->see_enemies);
 }
 
+// ---------------------------------------------------------------------------
+// bot_noswing: the next node hangs overhead (cloud 39->55), the path aims at its place on the map, one frame carries the bot past
+// it and back. In the live round LinkProgress ends that after 0.8 s, in the countdown and after the round's end nothing did (up to
+// 7 s). Acts only there; at ACTION the links it gave up are free again.
+// ---------------------------------------------------------------------------
+#define NOSWING_SIDE	32.f
+#define NOSWING_UP		40.f	// a 45 degree slope stays below this within NOSWING_SIDE
+#define NOSWING_UP_JUMP	60.f	// no jump from right under it gets this high
+#define NOSWING_FRAMES	2
+#define NOSWING_REST	(HZ / 2)	// between two new routes
+
+typedef struct
+{
+	int from, node, frame, n, blocked;
+	int given[4][2], given_n;
+} noswing_t;
+static noswing_t noswing[MAX_EDICTS];
+
+static int fall_link_type(int from, int to);
+
+static void noswing_hand_back(edict_t *self, noswing_t *s)
+{
+	bot_aim_state_t *a = &self->bot.aim;
+	for (int g = 0; g < s->given_n; g++)
+		for (int i = 0; i < 4; i++)
+			if (a->avoid_from[i] == s->given[g][0] && a->avoid_to[i] == s->given[g][1])
+				a->avoid_until[i] = 0;
+	memset(s, 0, sizeof(*s));
+}
+
+void BOTLIB_NoSwing(edict_t *self)
+{
+	bot_t *b = &self->bot;
+	noswing_t *s = &noswing[self - g_edicts];
+	const int cur = b->current_node, next = b->next_node;
+	if (!teamplay->value || (team_round_going && lights_camera_action <= 0))
+	{
+		if (s->frame)
+			noswing_hand_back(self, s);
+		return;
+	}
+	if (s->frame > level.framenum || !IS_ALIVE(self))	// stamps from an earlier map or life
+		memset(s, 0, sizeof(*s));
+	if (!IS_ALIVE(self) || b->state != BOT_MOVE_STATE_MOVE || cur == INVALID || next == INVALID || cur >= numnodes || next >= numnodes ||
+		self->groundentity != world || self->waterlevel >= 2 || BOTLIB_JumpUpActive(self) ||
+		BOTLIB_HopActive(self) || BOTLIB_StrafeJumpActive(self) || BOTLIB_UplinkReplayActive(self) || BOTLIB_ClimbIs(cur, next) || BOTLIB_UplinkIs(cur, next) ||
+		(b->touching_ladder && !BOTLIB_HandLadderSide(self)) || b->stuck_wander_time > 0 || b->node_poi_holding ||
+		(b->bi.actionflags & (ACTION_HOLDPOS | ACTION_JUMP | ACTION_BOXJUMP | ACTION_MOVEUP)) || b->bi.speed < 100.f ||
+		nodes[cur].type == NODE_LADDER || nodes[next].type == NODE_LADDER ||
+		nodes[next].type == NODE_PLATFORM || nodes[next].type == NODE_TELEPORTER || nodes[next].type == NODE_JUMPPAD)
+		return;
+	const int lt = fall_link_type(cur, next);
+	if (lt != NODE_MOVE && lt != NODE_JUMP)
+		return;
+	const float side = VectorDistanceXY(self->s.origin, nodes[next].origin), up = nodes[next].origin[2] - self->s.origin[2];
+	if (side >= NOSWING_SIDE || up <= (lt == NODE_JUMP ? NOSWING_UP_JUMP : NOSWING_UP))
+		return;
+	s->n = s->from == cur && s->node == next && s->frame == level.framenum - 1 ? s->n + 1 : 1;
+	s->from = cur;
+	s->node = next;
+	s->frame = level.framenum;
+	if (b->bi.speed > side * HZ * 0.7f)
+		b->bi.speed = side * HZ * 0.7f;	// to the spot, not past it (a diagonal command is up to 1.4 times this)
+	if (s->n <= NOSWING_FRAMES || level.framenum - s->blocked < NOSWING_REST)
+		return;
+	s->blocked = level.framenum;
+	if (BOTLIB_LinkAvoided(self, cur, next))	// came back while it is still avoided: no other way, another goal
+		b->goal_node = INVALID;
+	const int g = s->given_n < 4 ? s->given_n++ : 3;
+	s->given[g][0] = cur;
+	s->given[g][1] = next;
+	link_block(self, LINK_AVOID_SECONDS, "UNDERNODE");
+	b->bi.speed = 0;	// this frame's move was made for the link
+}
+
 void BOTLIB_LinkProgress(edict_t *self)
 {
 	bot_t *b = &self->bot;

@@ -680,6 +680,8 @@ extern cvar_t* bot_stuckmoving;
 extern cvar_t* bot_laddercatch;
 extern cvar_t* bot_uprange;
 extern cvar_t* bot_ladderaim;
+extern cvar_t* bot_nodefeet;
+extern cvar_t* bot_noswing;
 extern cvar_t* bot_goalarrive;
 extern cvar_t* bot_acquire;
 extern cvar_t* bot_acqrun;

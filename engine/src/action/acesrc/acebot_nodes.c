@@ -2872,6 +2872,12 @@ qboolean BOTLIB_FollowPath(edict_t *self)
 			if (nodes[node].type == NODE_LADDER && !OnLadder(self) && (((climb & 2) && nodes[node].origin[2] > self->s.origin[2] + 24.f) ||
 				((climb & 8) && nodes[node].origin[2] < self->s.origin[2] - 24.f)))
 				continue;
+			// bot_nodefeet: the player's box reaches a node up to 60 u overhead, so a jump up counted as made before it was tried, and a
+			// route that passes over itself lost the way round. In the air only from the node's own height: a jump that falls short comes back down
+			if (bot_nodefeet->value && nodes[node].type != NODE_LADDER && nodes[node].type != NODE_PLATFORM && nodes[node].type != NODE_WATER && self->waterlevel < 2 && !OnLadder(self) &&
+				(self->bot.current_node == INVALID || nodes[self->bot.current_node].type != NODE_LADDER) &&	// a landing can lie above the lip the bot gets off on
+				nodes[node].origin[2] > self->s.origin[2] + (self->groundentity ? 24.f : 8.f))
+				continue;
 			if (ladder_near || BOTLIB_BoxIntersection(self->absmin, self->absmax, bmins, bmaxs))
 			{
 				if (ladder_top_wait(self))
