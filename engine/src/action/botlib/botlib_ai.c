@@ -1086,6 +1086,7 @@ void BOTLIB_Think(edict_t* self)
 		BOTLIB_LinkProgress(self);
 	GUARD_STEP("g_link");
 	BOTLIB_LadderStall(self);
+	BOTLIB_SpinStall(self);
 	GUARD_STEP("g_ladder");
 	DLOG(BOTLIB_DLogStage(self, "link"));
 

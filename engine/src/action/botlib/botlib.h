@@ -263,6 +263,7 @@ void BOTLIB_WaterEscape(edict_t* self);			// Swim for the nearest shore exit; pr
 void BOTLIB_LedgeAssist(edict_t* self);			// Jump toward a next node that sits a little higher
 qboolean BOTLIB_MoveSafe(edict_t* self, const vec3_t dir, float seconds);	// Free-move look-ahead veto: no water/lava/slime, no drop past the safe fall height
 void BOTLIB_LinkLog(edict_t* self);				// bot_linklog: which link each bot has chosen
+void BOTLIB_SpinStall(edict_t* self);			// bot_spinstall: runs back and forth on one spot with nobody about
 void BOTLIB_LadderStall(edict_t* self);			// bot_ladderstall: avoid a ladder link that gives no height and re-path
 qboolean BOTLIB_LadderStallAvoided(edict_t* ent, int from, int to);	// bot_ladderstall: the avoided link is a ladder that gave no height (priced out, not just dearer)
 qboolean BOTLIB_LadderStallBlocked(edict_t* ent, int from, int to);	// bot_ladderstall 2: the rung of a repeated stall is cut from this bot's graph
@@ -335,7 +336,7 @@ qboolean BOTLIB_SubGroundFrame(const pmove_state_t *s, const usercmd_t *c);	// b
 qboolean BOTLIB_ClimbIs(int from, int to);	// bot_dclimb: the link is a climb with a replay (botlib_human.c)
 qboolean BOTLIB_ClimbNotForTeam(const edict_t *ent, int from, int to);	// bot_dclimb_team: the climb is the other team's (tests)
 qboolean BOTLIB_ClimbLastWay(int from, int to);	// bot_dclimb 32: without this climb a place whose straight link was cut has no way up
-void BOTLIB_ClimbCuts(void);
+void BOTLIB_ClimbCuts(qboolean late);
 void BOTLIB_ClimbsRepair(void);	// bot_dclimb 1: links up people's double-jump climbs from <bot_dclimb_dir>/<map>.climbs (after the up-links)
 void BOTLIB_UplinkReplayReset(void);
 qboolean BOTLIB_UplinkReplayActive(edict_t* self);
@@ -1136,6 +1137,8 @@ void BOTLIB_StillRouteCost(edict_t* self, qboolean on);
 qboolean BOTLIB_StillMove(edict_t* self);
 int BOTLIB_PDropBits(void);									// bot_pdrop (botlib_pdrop.c): people's drops as nav links
 int BOTLIB_PDropLink(int from, int to);
+float BOTLIB_PDropBound(int from, int to);
+qboolean BOTLIB_GapIs(int from, int to);	// bot_gapj: the link is a strafe jump over a gap
 int BOTLIB_PDropTo(const vec3_t T, const vec3_t L);
 float BOTLIB_PDropCost(const edict_t *ent, int from, int to);
 float BOTLIB_PDropLadderExtra(const edict_t *ent, int from, int to);

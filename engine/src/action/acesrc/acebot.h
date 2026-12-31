@@ -627,6 +627,8 @@ extern cvar_t* bot_stopbrake;
 extern cvar_t* bot_perchescape;
 extern cvar_t* bot_thinkshuffle;
 extern cvar_t* bot_seedonce;
+extern cvar_t* bot_spinstall;
+extern cvar_t* bot_ladfoot;
 extern cvar_t* bot_ladderstall;
 extern cvar_t* bot_poilive;
 extern cvar_t* bot_ledgeback;

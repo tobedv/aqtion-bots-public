@@ -2866,6 +2866,9 @@ qboolean BOTLIB_FollowPath(edict_t *self)
 				(nodes[node].type != NODE_LADDER && nodes[node].origin[2] > self->s.origin[2] - 48.f && VectorDistanceXY(nodes[node].origin, self->s.origin) > 48.f)))
 				continue;
 			// A rung's box overlaps a hull well above or below it: off the ladder they tick by height only, or a jump or a fall burns through the chain
+			// bot_ladfoot 1: stood on the floor against the ladder, the player's box reaches rungs overhead
+			if (((int)bot_ladfoot->value & 1) && self->groundentity && nodes[node].type == NODE_LADDER && nodes[node].origin[2] > self->s.origin[2] + 24.f)
+				continue;
 			if (nodes[node].type == NODE_LADDER && !OnLadder(self) && (((climb & 2) && nodes[node].origin[2] > self->s.origin[2] + 24.f) ||
 				((climb & 8) && nodes[node].origin[2] < self->s.origin[2] - 24.f)))
 				continue;

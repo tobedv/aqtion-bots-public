@@ -131,6 +131,13 @@ int BOTLIB_PDropLink(int from, int to)
 	return -1;
 }
 
+// Damage bound of a drop link, 0 for any other link
+float BOTLIB_PDropBound(int from, int to)
+{
+	const int k = BOTLIB_PDropLink(from, to);
+	return k < 0 ? 0.f : pd_bound[k];
+}
+
 // bot_pdrop_mteam (test only, default 0 = both): only this team takes the drops with a miss cost
 static qboolean pd_ledge_off(const edict_t *e)
 {

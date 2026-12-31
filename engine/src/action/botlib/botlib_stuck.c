@@ -1897,6 +1897,77 @@ void BOTLIB_LadderStall(edict_t *self)
 	link_block(self, LADDER_STALL_AVOID, "LADDERSTALL");
 }
 
+// bot_spinstall: the stuck sampler takes a long run that ends where it began for a fight's goal flips (bot_stuckmoving).
+// Without an enemy it is a bot shaking on one spot: 2.5 s at a run inside 72 u.
+#define SPIN_SECONDS 2.5f
+#define SPIN_BOX     72.f
+#define SPIN_RUN     300.f
+#define SPIN_QUIET   3.0f
+typedef struct { vec3_t lo, hi, last, at; float run; int start, seen, flips, cur, next, fired, enemy; } spin_t;
+static spin_t spin_st[MAX_EDICTS];
+
+void BOTLIB_SpinStall(edict_t *self)
+{
+	if (!bot_spinstall->value)
+		return;
+	bot_t *b = &self->bot;
+	spin_t *s = &spin_st[self - g_edicts];
+	const int now = level.framenum;
+	if (s->start > now || s->seen > now || s->fired > now || s->enemy > now)	// a new map
+		memset(s, 0, sizeof(*s));
+	// What came of it, 3 s after the line
+	if (s->fired && now - s->fired == 3 * HZ)
+	{
+		if (bot_debug->value)
+			gi.dprintf("%s SPINSTALL after 3 s: net %.0f u alive %d enemy %d link %d -> %d\n", self->client->pers.netname, VectorDistance(self->s.origin, s->at),
+				IS_ALIVE(self), b->see_enemies, b->current_node, b->next_node);
+		s->fired = 0;
+	}
+	if (b->see_enemies || b->aim.engaged || (b->aim.heard_frame && b->aim.heard_frame <= now && now - b->aim.heard_frame < (int)(SPIN_QUIET * HZ)))
+		s->enemy = now;
+	const qboolean track = IS_ALIVE(self) && b->state == BOT_MOVE_STATE_MOVE && self->waterlevel < 2 && !OnLadder(self) && b->stuck_wander_time <= 0 &&
+		!(s->enemy && now - s->enemy < (int)(SPIN_QUIET * HZ)) && !self->client->bandaging && !b->node_poi_holding && !(b->bi.actionflags & ACTION_HOLDPOS) &&
+		b->aim.overwatch_until <= now && b->aim.position_hold_until <= now && !BOTLIB_IntentHolding(self) && !BOTLIB_ModelAdvHolds(self) &&
+		!(teamplay->value && (!team_round_going || lights_camera_action > 0));
+	qboolean fresh = !track || !s->start || now - s->seen > 1;
+	if (!fresh)
+	{
+		for (int i = 0; i < 3; i++)
+		{
+			s->lo[i] = min(s->lo[i], self->s.origin[i]);
+			s->hi[i] = max(s->hi[i], self->s.origin[i]);
+		}
+		s->run += VectorDistanceXY(self->s.origin, s->last);
+		s->flips += b->current_node != s->cur || b->next_node != s->next;
+		fresh = s->hi[0] - s->lo[0] > SPIN_BOX || s->hi[1] - s->lo[1] > SPIN_BOX || s->hi[2] - s->lo[2] > SPIN_BOX;
+	}
+	if (fresh)
+	{
+		VectorCopy(self->s.origin, s->lo);
+		VectorCopy(self->s.origin, s->hi);
+		s->start = track ? now : 0;
+		s->run = 0;
+		s->flips = 0;
+	}
+	VectorCopy(self->s.origin, s->last);
+	s->cur = b->current_node;
+	s->next = b->next_node;
+	s->seen = now;
+	if (!track || now - s->start < (int)(SPIN_SECONDS * HZ))
+		return;
+	if (s->run >= SPIN_RUN)
+	{
+		if (bot_debug->value)
+			gi.dprintf("%s SPINSTALL ran %.0f u in %.1f s inside %.0f x %.0f u at [%.0f %.0f %.0f] link %d -> %d goal %d links %d\n", self->client->pers.netname, s->run,
+				(now - s->start) * FRAMETIME, s->hi[0] - s->lo[0], s->hi[1] - s->lo[1], self->s.origin[0], self->s.origin[1], self->s.origin[2], s->cur, s->next, b->goal_node, s->flips);
+		s->fired = now;
+		VectorCopy(self->s.origin, s->at);
+		if (((int)bot_spinstall->value & 2) && s->cur != INVALID && s->next != INVALID && s->cur < numnodes && s->next < numnodes)
+			link_block(self, (int)LINK_AVOID_SECONDS, "SPINSTALL");
+	}
+	s->start = 0;
+}
+
 // ---------------------------------------------------------------------------
 // Fall damage accounting (bot_debug): where the bot left the ground and which
 // movement code was driving at that moment.

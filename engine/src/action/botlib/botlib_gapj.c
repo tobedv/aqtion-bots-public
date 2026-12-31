@@ -1241,6 +1241,11 @@ static int gj_link(int from, int to)
 	return -1;
 }
 
+qboolean BOTLIB_GapIs(int from, int to)
+{
+	return gj_n && !strcmp(gj_map, level.mapname) && gj_link(from, to) >= 0;
+}
+
 // A link through a sill's opening: no hard link for the lanes
 qboolean BOTLIB_GapSill(int from, int to)
 {

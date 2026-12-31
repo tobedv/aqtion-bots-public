@@ -5373,6 +5373,46 @@ static void ladder_side(edict_t* self, const vec3_t face, float z, vec3_t along)
 		}
 }
 
+// bot_ladfoot 1: a new route to the same goal from the node the bot stands at. The routes picked while moving keep the link under way.
+static qboolean ladfoot_route(edict_t* self)
+{
+	static int last[MAX_EDICTS];
+	int* at = &last[self - g_edicts];
+	if (*at && *at <= level.framenum && level.framenum - *at < HZ)
+		return false;
+	*at = level.framenum;
+	bot_t* b = &self->bot;
+	const int goal = b->goal_node, cur = b->current_node, next = b->next_node;
+	b->node_travel_time = 0;
+	b->goal_node = INVALID;
+	const qboolean same = goal != INVALID && goal < numnodes && BOTLIB_CanGotoNode(self, nodes[goal].nodenum, false);
+	if (!same)
+	{
+		b->goal_node = INVALID;
+		b->next_node = INVALID;
+		b->node_list_count = 0;
+		b->state = BOT_MOVE_STATE_NAV;
+	}
+	if (bot_debug->value)
+		gi.dprintf("%s LADFOOT route at [%.0f %.0f %.0f] link %d -> %d now %d -> %d\n", self->client->pers.netname, self->s.origin[0], self->s.origin[1],
+			self->s.origin[2], cur, next, b->current_node, b->next_node);
+	return true;
+}
+
+// bot_ladfoot 2: the face a bot off the ladder walks to, by the way it looks out, in eighths. A face that didn't bring it onto the
+// ladder within 1.5 s is out until the bot is on a ladder, for 3 s at most.
+typedef struct { int dir, since, seen, out; } ladfoot_face_t;
+static int ladfoot_plane(const vec3_t normal)
+{
+	return normal[0] * normal[0] + normal[1] * normal[1] < 0.25f ? 9 : 1 + ((int)floorf(RAD2DEG(atan2f(normal[1], normal[0])) / 45.f + 8.5f) & 7);
+}
+static ladfoot_face_t ladfoot_face[MAX_EDICTS];
+
+static void ladfoot_ended(edict_t* self)
+{
+	memset(&ladfoot_face[self - g_edicts], 0, sizeof(ladfoot_face[0]));
+}
+
 // bot_climb 2 and 8. pmove grabs a ladder only when a 1 u probe along the flat view hits the brush, and only under
 // 200 u/s of fall. Nothing else sees to either: the look code's tall hull starts inside the floor, so its trace fails
 // on the ground, and when it does run it spins the yaw off the brush, so that the climb flag comes and goes. Runs last
@@ -5395,7 +5435,13 @@ void BOTLIB_ClimbFace(edict_t* self)
 	const float dz = nodes[b->next_node].origin[2] - nodes[b->current_node].origin[2];
 	const int after = b->node_list_current + 1 < b->node_list_count ? b->node_list[b->node_list_current + 1] : INVALID;
 	const qboolean bottom = ladder_bottom_exit(self);
-	const qboolean up = on_rung && to_rung && dz > 0;
+	const int foot = (int)bot_ladfoot->value;
+	// bot_ladfoot 1: the first rung can hang above the floor (ferron 2232, 32 u). It isn't reached from there and nothing climbed to it:
+	// the bot ran to and fro under it
+	const qboolean first = (foot & 1) && !on_rung && to_rung && self->groundentity && nodes[b->next_node].origin[2] > self->s.origin[2] + 24.f &&
+		after != INVALID && after < numnodes && nodes[after].type == NODE_LADDER && nodes[after].origin[2] > nodes[b->next_node].origin[2] &&
+		VectorDistanceXY(self->s.origin, nodes[b->next_node].origin) < 48.f;
+	const qboolean up = first || (on_rung && to_rung && dz > 0);
 	const qboolean over_top = on_rung && !to_rung && dz >= -8.f && !bottom;
 	// Above the bottom rung in the air: down the rungs (a hop at the foot or the floor itself is the walk to the landing)
 	const qboolean down = (to_rung && (on_rung ? dz < 0 : after != INVALID && after < numnodes && nodes[after].type == NODE_LADDER && nodes[after].origin[2] < nodes[b->next_node].origin[2])) ||
@@ -5408,8 +5454,18 @@ void BOTLIB_ClimbFace(edict_t* self)
 	const qboolean on = OnLadder(self);
 	const float xy = VectorDistanceXY(self->s.origin, nodes[b->next_node].origin);
 	const int topout = (int)bot_topout->value;
+	// On the floor below the way out and the last rung, or below the rungs the path is at: nothing of this climb is done yet. A landing
+	// can lie a step above a lip the bot already stands on (cloud2 1689->866)
+	const float below = nodes[b->current_node].origin[2] - self->s.origin[2];
+	const qboolean under = (foot & 1) && self->groundentity && ((top_out && below > 24.f && self->s.origin[2] < nodes[b->next_node].origin[2] - 24.f) ||
+		(up && below > 64.f));
+	if (under && !on && ladfoot_route(self))
+	{
+		b->bi.speed = 0;
+		return;
+	}
 	// The feet clear the lip, or the rungs ended: only now does the bot head for the landing, at full air control off the ladder
-	if (top_out && (!on || self->s.origin[2] >= nodes[b->next_node].origin[2] + ((topout & 1) ? 24.f : 12.f)))
+	if (top_out && !under && (!on || self->s.origin[2] >= nodes[b->next_node].origin[2] + ((topout & 1) ? 24.f : 12.f)))
 	{
 		if (xy < 1.f || xy > 128.f)
 			return;
@@ -5441,8 +5497,31 @@ void BOTLIB_ClimbFace(edict_t* self)
 
 	// The nearest ladder face in a sweep of the real hull
 	const qboolean rungs = to_rung && BOTLIB_GapRungs();
-	float best = 1.f;
-	vec3_t face = { 0 };
+	float best = 1.f, kept = 1.f;
+	vec3_t face = { 0 }, keep = { 0 };
+	ladfoot_face_t* const lf = &ladfoot_face[self - g_edicts];
+	int dir_best = 0;
+	// Only at the foot: a bot that steps down onto the ladder from the top needs the nearest face and the rung (tokyo 1794->1793)
+	const qboolean hold = (foot & 2) && !on && up && self->groundentity;
+	if ((foot & 2) && on)
+		ladfoot_ended(self);
+	if (hold)
+	{
+		if (lf->seen > level.framenum || level.framenum - lf->seen > HZ / 2)
+			ladfoot_ended(self);
+		if (!lf->dir && lf->out && level.framenum - lf->since >= 3 * HZ)
+			ladfoot_ended(self);
+		if (lf->dir && level.framenum - lf->since >= HZ * 3 / 2)
+		{
+			if (bot_debug->value)
+				gi.dprintf("%s LADFOOT face %d out at [%.0f %.0f %.0f] link %d -> %d\n", self->client->pers.netname, lf->dir, self->s.origin[0],
+					self->s.origin[1], self->s.origin[2], b->current_node, b->next_node);
+			lf->out |= 1 << lf->dir;
+			lf->dir = 0;
+			lf->since = level.framenum;
+		}
+		lf->seen = level.framenum;
+	}
 	for (int i = 0; i < 16; i++)
 	{
 		const float yaw = DEG2RAD(22.5f * i);
@@ -5450,10 +5529,32 @@ void BOTLIB_ClimbFace(edict_t* self)
 		vec3_t end;
 		VectorMA(self->s.origin, 64.f, fwd, end);
 		const trace_t tr = gi.trace(self->s.origin, self->mins, self->maxs, end, self, MASK_PLAYERSOLID);
-		if (tr.fraction < best && (tr.contents & CONTENTS_LADDER) && (!rungs || VectorDistanceXY((float *)tr.endpos, nodes[b->next_node].origin) < 40.f))
+		if (tr.fraction < 1.f && (tr.contents & CONTENTS_LADDER) && (!rungs || VectorDistanceXY((float *)tr.endpos, nodes[b->next_node].origin) < 40.f))
 		{
+			const int plane = hold ? ladfoot_plane(tr.plane.normal) : 0;
+			if (plane && plane == lf->dir && tr.fraction < kept)
+			{
+				kept = tr.fraction;
+				VectorCopy(fwd, keep);
+			}
+			if (tr.fraction >= best || (plane && (lf->out & (1 << plane))))
+				continue;
 			best = tr.fraction;
 			VectorCopy(fwd, face);
+			dir_best = plane;
+		}
+	}
+	if (hold)
+	{
+		if (kept < 1.f)
+		{
+			best = kept;
+			VectorCopy(keep, face);
+		}
+		else if (best < 1.f)
+		{
+			lf->dir = dir_best;
+			lf->since = level.framenum;
 		}
 	}
 	const qboolean found = best < 1.f;
@@ -5468,7 +5569,18 @@ void BOTLIB_ClimbFace(edict_t* self)
 	VectorNormalize(to_node);
 	// Stood at the rung on the last rungs, or under the lip: slide along the face toward the landing, never off it.
 	// pmove allows 25 u/s sideways on a ladder, so it takes the last rungs to line up with a landing to one side.
-	if ((climb & 16) && found && on && (top_out || (up && xy <= 8.f)))
+	// From the floor the way up is at the rung, not beside it under the slab of the landing
+	if ((foot & 1) && found && on && self->groundentity && (up || under))
+	{
+		VectorSubtract(nodes[top_out ? b->current_node : b->next_node].origin, self->s.origin, to_node);
+		to_node[2] = 0;
+		VectorMA(to_node, -DotProduct(to_node, face), face, to_node);
+		if (VectorLength(to_node) > 8.f)
+			VectorNormalize(to_node);
+		else
+			VectorScale(to_node, 1.f / 8.f, to_node);
+	}
+	else if ((climb & 16) && found && on && (top_out || (up && xy <= 8.f)))
 	{
 		int land = top_out ? b->next_node : INVALID;
 		for (int i = b->node_list_current; land == INVALID && i < b->node_list_count; i++)
@@ -5505,6 +5617,11 @@ void BOTLIB_ClimbFace(edict_t* self)
 	// Into the face and along it toward the next rung: a line of rungs can move across the ladder
 	if (found)
 	{
+		// The next rung can be on another ladder behind the bot: never away from the face it goes to
+		if (hold && DotProduct(to_node, face) < 0)
+			VectorMA(to_node, -DotProduct(to_node, face), face, to_node);
+		if (hold && xy < 16.f)	// no overshoot sideways from one tenth to the next
+			VectorScale(to_node, xy / 16.f, to_node);
 		VectorAdd(face, to_node, dir);
 		if (VectorNormalize(dir) < 0.3f)
 			VectorCopy(face, dir);

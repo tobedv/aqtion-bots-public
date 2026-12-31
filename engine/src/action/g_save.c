@@ -820,6 +820,8 @@ void InitGame( void )
 	bot_lipguard = gi.cvar("bot_lipguard", "11", 0); // 11 = golden-6 (#291, #301). 0 = off (#285, #286)
 	bot_lcadrop = gi.cvar("bot_lcadrop", "1", 0); // 1 = golden-12 (#338, #349): the fall guard in LCA / spawn shield checks the predicted landing time against the shield, at any shield length (#334). 0 = golden-11
 	bot_lcaguard = gi.cvar("bot_lcaguard", "1", 0); // 1 = golden-10 (#323, #336): fall guard runs in LCA / spawn shield when the landing would come after it (#319). 0 = off (golden-9)
+	bot_spinstall = gi.cvar("bot_spinstall", "0", 0);
+	bot_ladfoot = gi.cvar("bot_ladfoot", "0", 0);
 	bot_ladderstall = gi.cvar("bot_ladderstall", "2", 0); // 2 = golden-15 (#389, #394). 1 = re-path off a ladder that gives no height for 2 s (#320), bit 2 on a repeat cut the rung 15 s and climb down. 0 = off (golden-14)
 	bot_stopbrake = gi.cvar("bot_stopbrake", "1", 0); // 1 = golden-13 (#343, #353): brake away from the edge after a guard stop when the coast still falls (#324). 0 = off (golden-12)
 	bot_perchescape = gi.cvar("bot_perchescape", "1", 0); // 1 = golden-14 (#358, #362), #357, see g_main.c. 0 = off (golden-13)

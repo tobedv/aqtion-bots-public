@@ -4400,11 +4400,14 @@ void BOTLIB_UplinksRepair(void)
 
 // bot_dclimb 32: "cut x y z X Y Z" after a "spot" group of climbs: a straight jump link bots fail at gives way to people's climbs
 // there. Kept until the nav hull check has run, then taken out only if the way still goes from the one node to the other (it can be
-// the only way up), and never the link of a climb or up-link.
+// the only way up), and never the link of a climb or up-link. "late x y z X Y Z": a jump link nobody lands, without a climb in its place;
+// it goes once people's drops are in the graph, as they can be the other way there (tokyo: a rung and the landing behind the ladder),
+// and only if a way stays that link_open lets through (a bot with 25 health or less takes no drop link at all).
 #define CUT_MAX 32
 static int cut_num, cut_link[CUT_MAX][2];	// kept for the whole map: the ways up BOTLIB_ClimbLastWay looks after
+static qboolean cut_late[CUT_MAX];
 
-static void climb_cut(const char *args)
+static void climb_cut(const char *args, qboolean late)
 {
 	vec3_t end[2];
 	int n[2] = { INVALID, INVALID };
@@ -4422,12 +4425,19 @@ static void climb_cut(const char *args)
 	}
 	if (n[0] == INVALID || n[1] == INVALID)
 		return;
+	cut_late[cut_num] = late;
 	cut_link[cut_num][0] = n[0];
 	cut_link[cut_num++][1] = n[1];
 }
 
+// A link that is open all through a match: no climb, no strafe jump over a gap, no countdown drop, no drop that costs health
+static qboolean link_open(int from, int to)
+{
+	return !BOTLIB_ClimbIs(from, to) && !BOTLIB_GapIs(from, to) && !BOTLIB_NAV_CountdownLink(from, to) && BOTLIB_PDropBound(from, to) <= 0.f;
+}
+
 // A way over the graph from one node to another without the link a->b; a link priced out of every route is no way
-static qboolean climb_way(int from, int to, int no_a, int no_b)
+static qboolean climb_way(int from, int to, int no_a, int no_b, qboolean open)
 {
 	static qboolean seen[MAX_PNODES];
 	static int queue[MAX_PNODES];
@@ -4442,7 +4452,7 @@ static qboolean climb_way(int from, int to, int no_a, int no_b)
 		{
 			const int b = nodes[a].links[l].targetNode;
 			if (b < 0 || b >= numnodes || seen[b] || !nodes[b].inuse || (a == no_a && b == no_b) ||
-				nodes[a].links[l].targetNodeType == NODE_POI_LOOKAT || nodes[a].links[l].cost >= NAV_INFINITE)
+				nodes[a].links[l].targetNodeType == NODE_POI_LOOKAT || nodes[a].links[l].cost >= NAV_INFINITE || (open && !link_open(a, b)))
 				continue;
 			if (b == to)
 				return true;
@@ -4453,10 +4463,12 @@ static qboolean climb_way(int from, int to, int no_a, int no_b)
 	return false;
 }
 
-void BOTLIB_ClimbCuts(void)
+void BOTLIB_ClimbCuts(qboolean late)
 {
 	for (int c = 0; c < cut_num; c++)
 	{
+		if (cut_late[c] != late)
+			continue;
 		const int from = cut_link[c][0], to = cut_link[c][1];
 		qboolean kept = false;
 		for (int i = 0; i < upl_num; i++)
@@ -4466,10 +4478,10 @@ void BOTLIB_ClimbCuts(void)
 		for (int l = 0; l < nodes[from].num_links; l++)
 			if (nodes[from].links[l].targetNode == to && nodes[from].links[l].targetNodeType == NODE_JUMP)
 			{
-				const qboolean way = climb_way(from, to, from, to);
+				const qboolean way = climb_way(from, to, from, to, late);
 				if (way)
 					hum_remove_link(from, l);
-				Com_Printf("%s INFO: %s: link %d->%d %s\n", __func__, level.mapname, from, to, way ? "gives way to the climbs beside it" : "stays, it is the only way");
+				Com_Printf("%s INFO: %s: link %d->%d %s\n", __func__, level.mapname, from, to, !way ? "stays, it is the only way" : late ? "taken out, there is another way" : "gives way to the climbs beside it");
 				break;
 			}
 	}
@@ -4479,7 +4491,7 @@ void BOTLIB_ClimbCuts(void)
 qboolean BOTLIB_ClimbLastWay(int from, int to)
 {
 	for (int c = 0; c < cut_num; c++)
-		if (!climb_way(cut_link[c][0], cut_link[c][1], from, to) && climb_way(cut_link[c][0], cut_link[c][1], INVALID, INVALID))
+		if (!cut_late[c] && !climb_way(cut_link[c][0], cut_link[c][1], from, to, false) && climb_way(cut_link[c][0], cut_link[c][1], INVALID, INVALID, false))
 			return true;
 	return false;
 }
@@ -4556,7 +4568,13 @@ void BOTLIB_ClimbsRepair(void)
 		if (!strncmp(line, "cut ", 4))
 		{
 			if ((bits & (32 | 4)) == (32 | 4) && added > spot)
-				climb_cut(line + 4);
+				climb_cut(line + 4, false);
+			continue;
+		}
+		if (!strncmp(line, "late ", 5))
+		{
+			if (bits & 32)
+				climb_cut(line + 5, true);
 			continue;
 		}
 		if (line[0] == '#' || sscanf(line, "%f %f %f %f %f %f %f %f", &to[0], &to[1], &to[2], &yaw, &land[0], &land[1], &land[2], &cnt) < 7)

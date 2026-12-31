@@ -1,6 +1,7 @@
 .cdx	drop n*20
 .cdxa	appr n+
 .climbs	cut n*6
+.climbs	late n*6
 .climbs	loose
 .climbs	n*8
 .climbs	new

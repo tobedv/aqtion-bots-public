@@ -3334,11 +3334,12 @@ void BOTLIB_LoadNavCompressed(void)
 	BOTLIB_ClimbsRepair(); // bot_dclimb 1 (v93climb): people's double-jump climbs
 	BOTLIB_JumpLinksLoad(); // bot_hop 2: people's running jumps off edges, from the data dir
 	BOTLIB_HUMAN_NavHull(); // bot_navhull (#387): last, so it sees every link added above
-	BOTLIB_ClimbCuts(); // bot_dclimb 32: straight jump links people's climbs take the place of
+	BOTLIB_ClimbCuts(false); // bot_dclimb 32: straight jump links people's climbs take the place of
 	BOTLIB_NAV_SinkExitLinks(); // bot_sinkexit (#442): after the hull check, which has no ladder rule for a ledge-to-rung link
 	BOTLIB_NAV_CountdownLinks(); // bot_countdown 4: people's countdown drops, after the hull check (its drops are long by design)
 	BOTLIB_PDropLinks(); // bot_pdrop 1 (v102drop): people's drops, after the hull check like the countdown drops
 	BOTLIB_GapLinks(); // bot_gapj: people's strafe jumps over wide gaps
+	BOTLIB_ClimbCuts(true); // after the drops and jumps above: they can be the other way
 
 	// Init Areas (must be done after nodes are loaded)
 	if (numnodes)
@@ -3792,11 +3793,12 @@ void BOTLIB_LoadNav(void)
 	BOTLIB_ClimbsRepair(); // bot_dclimb 1 (v93climb): people's double-jump climbs
 	BOTLIB_JumpLinksLoad(); // bot_hop 2: people's running jumps off edges, from the data dir
 	BOTLIB_HUMAN_NavHull(); // bot_navhull (#387): last, so it sees every link added above
-	BOTLIB_ClimbCuts(); // bot_dclimb 32: straight jump links people's climbs take the place of
+	BOTLIB_ClimbCuts(false); // bot_dclimb 32: straight jump links people's climbs take the place of
 	BOTLIB_NAV_SinkExitLinks(); // bot_sinkexit (#442): after the hull check, which has no ladder rule for a ledge-to-rung link
 	BOTLIB_NAV_CountdownLinks(); // bot_countdown 4: people's countdown drops, after the hull check (its drops are long by design)
 	BOTLIB_PDropLinks(); // bot_pdrop 1 (v102drop): people's drops, after the hull check like the countdown drops
 	BOTLIB_GapLinks(); // bot_gapj: people's strafe jumps over wide gaps
+	BOTLIB_ClimbCuts(true); // after the drops and jumps above: they can be the other way
 
 	// Init Areas (must be done after nodes are loaded)
 	if (numnodes)
