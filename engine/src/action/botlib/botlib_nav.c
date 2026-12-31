@@ -2762,8 +2762,130 @@ static int dijk_heap_pop(float *key)
 //   * expresses path_randomization as a per-link cost jitter plus the
 //     popularity penalty, so bots taking "random" routes still get valid ones.
 // ---------------------------------------------------------------------------
+// bot_tele_why: what the last search's links cost and which it refused, and how the way it found compares with others it knew
+static float wl_part[MAX_PNODES][WAY_PARTS];
+static struct { int from, to; const char *why; } wl_no[128];
+static int wl_no_n, wl_on[MAX_PNODES], wl_stamp;
+
+static void wl_refuse(int from, int to, const char *why)
+{
+	if (wl_no_n < (int)q_countof(wl_no))
+	{
+		wl_no[wl_no_n].from = from;
+		wl_no[wl_no_n].to = to;
+		wl_no[wl_no_n++].why = why;
+	}
+}
+
+static void wl_way(edict_t *ent, int from, int to)
+{
+	static short way[MAX_PNODES];
+	static float sum[MAX_PNODES][WAY_PARTS];
+	bot_way_t w = { .to = to, .n = 1 };
+	int n = 0;
+
+	for (int k = to; k != from && k != INVALID && n < MAX_PNODES - 1; k = nodefrom[k])
+		way[n++] = k;
+	way[n++] = from;
+	for (int i = 0; i < n / 2; i++)
+	{
+		const short t = way[i];
+		way[i] = way[n - 1 - i];
+		way[n - 1 - i] = t;
+	}
+	if (++wl_stamp > 30000)
+	{
+		memset(wl_on, 0, sizeof(wl_on));
+		wl_stamp = 1;
+	}
+	memset(sum[0], 0, sizeof(sum[0]));
+	for (int i = 0; i < n; i++)
+	{
+		wl_on[way[i]] = wl_stamp * 65536 + i;
+		for (int p = 0; i && p < WAY_PARTS; p++)
+			sum[i][p] = sum[i - 1][p] + wl_part[way[i]][p];
+	}
+	w.cost[0] = nodeweight[to];
+	memcpy(w.part[0], sum[n - 1], sizeof(w.part[0]));
+
+	// a side way leaves the way taken at one of its nodes and joins it again by a plain link; the search has its price up to there
+	#define WL_IDX(k) (wl_on[k] / 65536 == wl_stamp ? wl_on[k] % 65536 : -1)
+	for (int i = 1; i < n; i++)
+	{
+		const int t = way[i];
+		for (int l = 0; l < nodes[t].num_links; l++)
+		{
+			const int m = nodes[t].links[l].targetNode;
+			if (m < 0 || m >= numnodes || !nodeused[m] || WL_IDX(m) >= 0)
+				continue;
+			float c = -1.f;
+			for (int k = 0; k < nodes[m].num_links; k++)
+				if (nodes[m].links[k].targetNode == t && nodes[m].links[k].targetNodeType == NODE_MOVE)
+					c = fmaxf(nodes[m].links[k].cost, VectorDistance(nodes[m].origin, nodes[t].origin));
+			const float cost = nodeweight[to] + nodeweight[m] + c - nodeweight[t];
+			if (c < 0.f || cost < w.cost[0] || (w.n == 3 && cost >= w.cost[2]))
+				continue;
+			int a = m;
+			while (WL_IDX(a) < 0 && nodefrom[a] != a && nodefrom[a] != INVALID)
+				a = nodefrom[a];
+			const int ai = WL_IDX(a);
+			if (ai < 0 || ai >= i || nodeweight[m] - nodeweight[a] < 300.f)
+				continue;
+			int mid = m;
+			while (mid != a && nodeweight[mid] > 0.5f * (nodeweight[m] + nodeweight[a]))
+				mid = nodefrom[mid];
+			qboolean apart = mid != a;
+			for (int k = 0; k < n && apart; k++)
+				apart = VectorDistance(nodes[mid].origin, nodes[way[k]].origin) >= 150.f;
+			if (!apart)
+				continue;
+			int at = w.n < 3 ? w.n : 2;
+			for (int k = 1; k < w.n; k++)
+				if (VectorDistance(nodes[mid].origin, nodes[w.mid[k]].origin) < 200.f)
+					at = cost < w.cost[k] ? k : 0;
+			if (!at)
+				continue;
+			w.cost[at] = cost;
+			w.meet[at] = t;
+			w.mid[at] = mid;
+			for (int p = 0; p < WAY_PARTS; p++)
+				w.part[at][p] = sum[ai][p] + sum[n - 1][p] - sum[i][p];
+			for (int k = m; k != a; k = nodefrom[k])
+				for (int p = 0; p < WAY_PARTS; p++)
+					w.part[at][p] += wl_part[k][p];
+			w.part[at][WAY_LEN] += c;
+			if (at == w.n)
+				w.n++;
+			if (w.n == 3 && w.cost[2] < w.cost[1])
+			{
+				const bot_way_t o = w;
+				for (int k = 1; k < 3; k++)
+				{
+					w.cost[k] = o.cost[3 - k];
+					w.meet[k] = o.meet[3 - k];
+					w.mid[k] = o.mid[3 - k];
+					memcpy(w.part[k], o.part[3 - k], sizeof(w.part[k]));
+				}
+			}
+		}
+	}
+	for (int i = 0; i < wl_no_n && w.n_no < 3; i++)
+	{
+		const int at = WL_IDX(wl_no[i].from), next = WL_IDX(wl_no[i].to);
+		if (at < 0 || next == at + 1 || (next >= 0 && next < at))
+			continue;
+		w.no_from[w.n_no] = wl_no[i].from;
+		w.no_to[w.n_no] = wl_no[i].to;
+		w.no_why[w.n_no++] = wl_no[i].why;
+	}
+	#undef WL_IDX
+	BOTLIB_DLogWay(ent, &w);
+}
+
 qboolean BOTLIB_DijkstraPath(edict_t* ent, int from, int to, qboolean path_randomization)
 {
+	const qboolean wl = bot_tele_why->value != 0.f;
+	float wp[WAY_PARTS];
 	if (from == INVALID || to == INVALID || from >= numnodes || to >= numnodes)
 	{
 		gi.dprintf("%s: invalid nodes from %i to %i\n", __func__, from, to);
@@ -2781,6 +2903,7 @@ qboolean BOTLIB_DijkstraPath(edict_t* ent, int from, int to, qboolean path_rando
 	if (cd_free > 0.f)
 		memset(cd_link, 0, sizeof(cd_link[0]) * numnodes);
 
+	wl_no_n = 0;
 	dijk_heap_size = 0;
 	nodeweight[from] = 0;
 	nodefrom[from] = from;
@@ -2823,13 +2946,27 @@ qboolean BOTLIB_DijkstraPath(edict_t* ent, int from, int to, qboolean path_rando
 			// bot_pdrop 1: people's drops carry their own price (length + damage bound), or are closed to a bot without the health
 			const float pdc = !cd_drop ? BOTLIB_PDropCost(ent, n, t) : -1.f;
 			if (pdc == -2.f)
+			{
+				DLOG(wl_refuse(n, t, BOTLIB_PDropNo()));
 				continue;
+			}
 			const float gjc = pdc < 0.f ? BOTLIB_GapCost(ent, n, t, gj_t0 + nodeweight[n] / CD_SPEED) : -1.f;	// bot_gapj 4
 			if (gjc == -2.f)
+			{
+				DLOG(wl_refuse(n, t, BOTLIB_GapNo()));
 				continue;
+			}
 			const qboolean pd_link = pdc >= 0.f || gjc >= 0.f;
 			if (pd_link)
 				cost = pdc >= 0.f ? pdc : gjc;
+			if (wl)
+			{
+				memset(wp, 0, sizeof(wp));
+				wp[WAY_LEN] = fminf(cost, fmaxf(VectorDistance(nodes[n].origin, nodes[t].origin), 1.f));
+				wp[pdc >= 0.f ? WAY_FALL : WAY_LINK] = cost - wp[WAY_LEN];
+				wp[WAY_OTHER] = cost;
+			}
+			#define WL_PART(p) do { if (wl) { wp[p] += cost - wp[WAY_OTHER]; wp[WAY_OTHER] = cost; } } while (0)
 			// Priced at path time (the baked costs predate it): a drop that costs health is the last
 			// resort, climbs are not dearer than the time they take
 			if (BOTLIB_MoveTune() && !cd_drop && !pd_link)
@@ -2840,7 +2977,7 @@ qboolean BOTLIB_DijkstraPath(edict_t* ent, int from, int to, qboolean path_rando
 					float fall = nodes[n].origin[2] - nodes[t].origin[2];
 					if (fall > 231.0f) // standing drops hurt from about 231 u of origin height (10 hp), +4 hp per 5 u
 						cost += 300.0f + 45.0f * (0.8f * fall - 185.0f > 10.0f ? 0.8f * fall - 185.0f : 10.0f);
-
+					WL_PART(WAY_FALL);
 				}
 				else if (lt == NODE_LADDER)
 					cost *= 0.75f;
@@ -2849,6 +2986,7 @@ qboolean BOTLIB_DijkstraPath(edict_t* ent, int from, int to, qboolean path_rando
 				if (cost < 1.0f)
 					cost = 1.0f;
 			}
+			WL_PART(WAY_LINK);
 			// bot_route 32: on a route that prices hard links, any link that comes down far enough to hurt (drops, and jump links
 			// off ledges: rok 591->789, 304 u, 50 hp) is the last resort
 			if (nav_hard_cost > 0.f && !cd_drop && !pd_link)
@@ -2857,6 +2995,7 @@ qboolean BOTLIB_DijkstraPath(edict_t* ent, int from, int to, qboolean path_rando
 				if (lt3 != NODE_LADDER && lt3 != NODE_LADDER_UP && lt3 != NODE_LADDER_DOWN && lt3 != NODE_WATER && nodes[t].type != NODE_WATER)
 					cost += BOTLIB_RouteHurtCost(nodes[n].origin[2] - nodes[t].origin[2]);
 			}
+			WL_PART(WAY_FALL);
 			if (nav_hard_cost > 0.f && !cd_drop && !pd_link && BOTLIB_NAV_LinkHard(n, t, nodes[n].links[i].targetNodeType))
 			{
 				if (!BOTLIB_JumpLinkProven(n, t))
@@ -2871,6 +3010,7 @@ qboolean BOTLIB_DijkstraPath(edict_t* ent, int from, int to, qboolean path_rando
 				}
 			}
 
+			WL_PART(WAY_HARD);
 			if (nav_ladder_extra > 0.f)
 			{
 				const int lt4 = nodes[n].links[i].targetNodeType;
@@ -2881,6 +3021,7 @@ qboolean BOTLIB_DijkstraPath(edict_t* ent, int from, int to, qboolean path_rando
 			cost += BOTLIB_PDropLadderExtra(ent, n, t);	// bot_pdrop 32
 			if (cost < 1.0f)
 				cost = 1.0f;
+			WL_PART(WAY_LADDER);
 			if (nav_mate_n > 0 && t != to)
 			{
 				// bot_fallspeed 16: the mate price must not make a drop that hurts the cheaper way round a mate
@@ -2893,16 +3034,28 @@ qboolean BOTLIB_DijkstraPath(edict_t* ent, int from, int to, qboolean path_rando
 					cost *= nav_mate_mul(t);
 			}
 
+			WL_PART(WAY_MATE);
 			// Busy-node popularity penalty (keeps bots from all taking one corridor)
 			if (nodes[t].num_links > 3 && nodes[t].weight > 0)
 				cost *= 1.0f + nodes[t].weight;
+			WL_PART(WAY_BUSY);
 			if (ent && BOTLIB_LadderStallBlocked(ent, n, t))
+			{
+				DLOG(wl_refuse(n, t, "ladder-stall"));
 				continue;
+			}
 			if (ent && BOTLIB_ClimbNotForTeam(ent, n, t))
+			{
+				DLOG(wl_refuse(n, t, "not-his-team"));
 				continue;
+			}
 			// This bot just failed to make progress along this link
 			if (ent && (BOTLIB_LinkAvoided(ent, n, t) || BOTLIB_JumpUpAvoided(ent, n, t)))
+			{
 				cost *= BOTLIB_LadderStallAvoided(ent, n, t) ? 1000.0f : 30.0f;
+				DLOG(wl_refuse(n, t, "just-failed"));
+			}
+			WL_PART(WAY_AVOID);
 			// Random routes: jitter link costs instead of skipping links
 			if (path_randomization && t != to)
 				cost *= 1.0f + random() * 0.6f;
@@ -2912,6 +3065,11 @@ qboolean BOTLIB_DijkstraPath(edict_t* ent, int from, int to, qboolean path_rando
 			{
 				nodeweight[t] = nw;
 				nodefrom[t] = n;
+				if (wl)
+				{
+					wp[WAY_OTHER] = cost - wp[WAY_OTHER];
+					memcpy(wl_part[t], wp, sizeof(wp));
+				}
 				if (cd_free > 0.f)
 					cd_link[t] = cd_drop;
 				dijk_heap_push(nw, t);
@@ -2929,6 +3087,10 @@ qboolean BOTLIB_DijkstraPath(edict_t* ent, int from, int to, qboolean path_rando
 				cd_routes++;
 				break;
 			}
+
+	#undef WL_PART
+	if (wl && ent && ent->client)
+		wl_way(ent, from, to);
 
 	// Reconstruct: pathList = nodes after 'from' ... 'to'
 	int newNode = to;

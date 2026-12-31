@@ -147,8 +147,10 @@ void BOTLIB_PlantIntent(edict_t *self, struct bot_intent_s *i)
 			self->client->weapon != FindItemByNum(SNIPER_NUM) && !hit_recent && !BOTLIB_PressChasing(self))
 		{
 			st_elig++;
-			if (random() < plant_chance(self))
+			const float u = random(), chance = plant_chance(self);
+			if (u < chance)
 			{
+				DLOG(BOTLIB_DLogRule(self, "plant", "p", chance); BOTLIB_DLogRule(self, "plant", "roll", u));
 				st_plants++;
 				s->start = now;
 				s->until = now + 1;

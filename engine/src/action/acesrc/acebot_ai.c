@@ -1251,6 +1251,7 @@ static bot_vis_point_t BOTLIB_EnemyVisible(edict_t* self, edict_t* enemy, vec3_t
 	int mode = bot_vispoints->value != 0;
 	bot_vis_point_t point = BOT_VIS_NONE;
 	vec3_t end;
+	const char* ray = "eyes";
 	BOTLIB_VisPoint(enemy, BOT_VIS_EYES, end);
 	trace_t tr = gi.trace(eyes, NULL, NULL, end, self, MASK_SHOT);
 	if (sighted)
@@ -1271,6 +1272,7 @@ static bot_vis_point_t BOTLIB_EnemyVisible(edict_t* self, edict_t* enemy, vec3_t
 				BOTLIB_VisPoint(enemy, p, end);
 				tr = gi.trace(eyes, NULL, NULL, end, self, MASK_SHOT);
 				vis_extra++;
+				ray = p == BOT_VIS_CHEST ? "chest" : "lower";
 				if (tr.ent == enemy || tr.fraction == 1.f)
 				{
 					point = p;
@@ -1279,6 +1281,8 @@ static bot_vis_point_t BOTLIB_EnemyVisible(edict_t* self, edict_t* enemy, vec3_t
 			}
 		}
 	}
+	if (point == BOT_VIS_NONE)
+		DLOG(BOTLIB_DLogRay(self, enemy, ray, eyes, &tr));
 	vis_detect[mode][point]++;
 	return point;
 }
@@ -1591,6 +1595,7 @@ qboolean BOTLIB_FindEnemy(edict_t *self)
 						(c->health < 35 && self->enemy->health > 70 && d < 1.2f * cur_d) ||
 						(hit_now && self->client->attacker == c && self->client->attacker != self->enemy && d < 700))
 					{
+						DLOG(BOTLIB_DLogPick(self, d < 0.5f * cur_d && d < 500 ? "nearer" : c->health < 35 && self->enemy->health > 70 && d < 1.2f * cur_d ? "nearly-dead" : "hit-by-him"));
 						self->enemy = c;
 						point = sight_points[self->bot.enemies[i]];
 						self->bot.enemy_dist = d;
@@ -1708,7 +1713,10 @@ qboolean BOTLIB_FindEnemy(edict_t *self)
 				{
 					best_weight = self->bot.enemies_weight[i];
 					bestenemy = players[self->bot.enemies[i]];
+					DLOG(BOTLIB_DLogPick(self, "in-front"));
 				}
+				else if (self->bot.enemies_weight[i] >= (INFRONT_WEIGHT + VISIBLE_WEIGHT))
+					DLOG(BOTLIB_DLogPick(self, "first-listed"));
 			}
 		}
 
@@ -1730,6 +1738,8 @@ qboolean BOTLIB_FindEnemy(edict_t *self)
 			// If enemy is super close, go after them
 			if (closest < 64)
 			{
+				if (bestenemy != players[self->bot.enemies[closest_enemy]])
+					DLOG(BOTLIB_DLogPick(self, "very-close"));
 				bestenemy = players[self->bot.enemies[closest_enemy]];
 			}
 		}

@@ -1519,6 +1519,12 @@ static qboolean gj_free(const edict_t *ent, int k, float s)
 }
 
 // Route search: -1 = not a gap jump, -2 = this bot may not take it now, else the cost. at_s = seconds until the bot is there
+static const char *gj_refused;
+const char *BOTLIB_GapNo(void)	// why the last BOTLIB_GapCost refused
+{
+	return gj_refused;
+}
+
 float BOTLIB_GapCost(const edict_t *ent, int from, int to, float at_s)
 {
 	if (!gj_n || strcmp(gj_map, level.mapname))
@@ -1528,21 +1534,25 @@ float BOTLIB_GapCost(const edict_t *ent, int from, int to, float at_s)
 		return -1.f;
 	if (!gj_team(ent))
 		return -1.f;
+	gj_refused = "not-this-round";
 	if (!gj_view && !gj_may(ent, k))
 		return -2.f;
 	if (gj_bits() & 256)
 	{
 		const float t = 300.f * gj_price[k].t + gj_price[k].miss * gj_price[k].back;
+		gj_refused = "just-tried";
 		if (ent && ent->client && gj_bot[ent - g_edicts].avoid_until[k] > level.framenum)
 			return -2.f;
 		if (gj_free(ent, k, at_s))
 			return t;
+		gj_refused = "health";
 		if (ent && ent->client && !gj_out[k] && (ent->client->leg_damage || ent->health <= gj[k].dmg + 25.f))	// the only way off stays in the plan of a hurt bot
 			return -2.f;
 		return t + gj[k].dmg * 45.f + gj_price[k].dead * 6000.f;
 	}
 	if (ent && ent->client && lights_camera_action > 0 && gj_bot[ent - g_edicts].roll_round[k] == BOTLIB_TAC_Round() + 1)
 		return -2.f;
+	gj_refused = "health-or-just-tried";
 	if (ent && ent->client && (ent->client->leg_damage || ent->health <= gj[k].dmg + 25.f || gj_bot[ent - g_edicts].avoid_until[k] > level.framenum))
 		return -2.f;
 	return VectorDistance(nodes[from].origin, nodes[to].origin);
@@ -1571,7 +1581,8 @@ static void gj_end(edict_t *self, gj_bot_t *b, const char *what)
 		gi.dprintf("GAPJ end bot %d jump %d %s t %.1f form %d in %.0f stops %d plan d %d h %.0f s %.0f g %.2f a %.0f f %d side %d replans %d take-off %.0f u/s at %.0f %.0f %.0f hp %d lca %d shot %d\n",
 			(int)(self - g_edicts), b->k, what, (level.framenum - b->t0) / (float)HZ, b->plan.m, b->in_v, b->stops, b->plan.d, b->plan.h, b->plan.s, b->plan.g, b->plan.a, b->plan.f, b->plan.s0, b->replans,
 			b->take_v, self->s.origin[0], self->s.origin[1], self->s.origin[2], self->health - b->hp0, lights_camera_action, b->shot);
-	DLOG(BOTLIB_DLogJump(self, "gap-end", what, "plans", b->cand, gj[b->k].land); BOTLIB_DLogGoalEnd(self, "gap"));
+	DLOG(BOTLIB_DLogJump(self, "gap-end", what, "plans", b->cand, gj[b->k].land); BOTLIB_DLogGoalEnd(self, "gap");
+		BOTLIB_DLogGapEnd(self, what, gj[b->k].from, gj[b->k].to, gj[b->k].take, gj[b->k].land, b->take_v, b->over_v, b->stops + 1, (level.framenum - b->t0) * 10 / HZ, self->health - b->hp0, b->shot > 0));
 	if (gj_price[b->k].ladder && self->groundentity)
 		self->bot.touching_ladder = false;	// last looked at on the rungs
 	if (gj_price[b->k].step && what[0] == 'l')
@@ -1848,23 +1859,24 @@ static void gj_link_check(edict_t *self, gj_bot_t *b)
 	}
 	const qboolean far = !near && side && dz <= 20.f && VectorDistanceXY(self->s.origin, (float *)j->start) <= 160.f;
 	int wait = 0;
+	const char *why = "just-tried";
 	if (at)
 		gj_no[k].at++;
 	if (b->avoid_until[k] > level.framenum)
 		wait = 1;
 	else if (self->waterlevel || self->bot.touching_ladder || (!near && !far))
-		gj_no[k].place++, wait = 2 * HZ;
+		gj_no[k].place++, why = "not-at-its-start", wait = 2 * HZ;
 	else if (!gj_free(self, k, 0.f) && (self->client->leg_damage || self->health <= j->dmg + (gj_out[k] ? 0.f : 25.f)))
-		gj_no[k].health++, wait = (gj_out[k] ? 1 : 10) * HZ;
+		gj_no[k].health++, why = "health", wait = (gj_out[k] ? 1 : 10) * HZ;
 	else if (!lca && self->bot.see_enemies && !gj_out[k])
-		gj_no[k].enemy++, wait = 3 * HZ;
+		gj_no[k].enemy++, why = "enemy-in-view", wait = 3 * HZ;
 	else if (!sill)
 	{
 		const int q = gj_taken(self, j);
 		if (q == 2)
-			gj_no[k].landing++, wait = HZ;
+			gj_no[k].landing++, why = "landing-taken", wait = HZ;
 		else if (q == 1)
-			gj_no[k].mate++, wait = HZ / 2;
+			gj_no[k].mate++, why = "mate-in-the-way", wait = HZ / 2;
 	}
 	if (!wait)
 	{
@@ -1877,6 +1889,7 @@ static void gj_link_check(edict_t *self, gj_bot_t *b)
 		wait = min(wait, HZ);
 	if (b->avoid_until[k] < level.framenum + wait)
 		b->avoid_until[k] = level.framenum + wait;
+	DLOG(BOTLIB_DLogSkip(self, why, gj[k].from, gj[k].to, wait * FRAMETIME));
 	gj_reroute(self);
 }
 

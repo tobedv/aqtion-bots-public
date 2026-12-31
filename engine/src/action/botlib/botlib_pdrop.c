@@ -177,20 +177,30 @@ float BOTLIB_PDropLadderExtra(const edict_t *ent, int from, int to)
 }
 
 // Route search price of a link (Dijkstra): -1 = not a drop link, -2 = this bot may not take it, else the cost
+static const char *pd_no;
+const char *BOTLIB_PDropNo(void)	// why the last BOTLIB_PDropCost refused
+{
+	return pd_no;
+}
+
 float BOTLIB_PDropCost(const edict_t *ent, int from, int to)
 {
 	const int k = BOTLIB_PDropLink(from, to);
 	if (k < 0)
 		return -1.f;
 	const float len = VectorDistance(nodes[from].origin, nodes[to].origin);
+	pd_no = "not-his-team";
 	if (ent && ent->client && !(pd_bits(ent) & 1))
 		return -2.f;	// bot_pdrop_b: a team without people's drops
+	pd_no = "just-tried";
 	if (ent && ent->client && pd_avoided(ent, k))
 		return -2.f;
+	pd_no = "ledge-off";
 	if (pd_ledge[k] && pd_ledge_off(ent))
 		return -2.f;
 	if (BOTLIB_PDropBits() & 16)
 		return len;
+	pd_no = "health";
 	if (ent && ent->client && ent->health <= pd_bound[k] + bot_pdrop_margin->value)
 		return -2.f;
 	return len + bot_pdrop_hp->value * pd_bound[k];

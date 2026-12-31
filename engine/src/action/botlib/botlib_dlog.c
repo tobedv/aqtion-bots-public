@@ -9,8 +9,8 @@
 #include "botlib.h"
 #include "botlib_model.h"
 
-enum { DT_GOAL, DT_ENEMY, DT_HEAR, DT_SHOT, DT_MOVE, DT_JUMP, DT_GUN, DT_HEAL, DT_NUM };
-static const char *const dt_name[DT_NUM] = { "goal", "enemy", "hear", "shot", "move", "jump", "gun", "heal" };
+enum { DT_GOAL, DT_ENEMY, DT_HEAR, DT_SHOT, DT_MOVE, DT_JUMP, DT_GUN, DT_HEAL, DT_LINK, DT_NUM };
+static const char *const dt_name[DT_NUM] = { "goal", "enemy", "hear", "shot", "move", "jump", "gun", "heal", "link" };
 
 #define DL_OPTS 4
 #define DL_ROUTE 12			// points of a route, first and last kept
@@ -23,22 +23,54 @@ typedef struct
 	int n;
 	float sum;
 	const char *scale;		// "p" = weights become shares of their sum, "" = as they are
-	struct { char name[12]; float w; vec3_t at; qboolean has, pick; } o[DL_OPTS];
+	float roll;				// the number the draw used, plus 1 (0 = none)
+	struct { char name[12], parts[56]; float w; vec3_t at; qboolean has, pick; } o[DL_OPTS];
 } dl_opts_t;
 
 typedef struct
 {
 	const char *src;
-	char nums[64];
+	char nums[96];
 	int other;
 	qboolean has_enemy_at;
 	vec3_t enemy_at;
 	dl_opts_t opts;
 } dl_plan_t;
 
+// A piece of the way that is not plain running, from the moment it is the bot's next to where it ended
+typedef struct
+{
+	qboolean on, air, up, done, stood, passed;	// passed: the route went on past the link's end
+	int from, to, at, type, t0, air_hp, tries, hp, shot;	// air_hp: health on the last frame of a flight
+	vec3_t a, b, off, ground;	// the link's two ends, where he left the ground, where he last stood
+	float v, vmin, top;
+} dl_link_t;
+
+typedef struct { const char *rule; int frame; char nums[64]; } dl_note_t;
+#define DL_NOTES 12
+
 typedef struct
 {
 	struct { char id[64]; int other, frame; } last[DT_NUM];
+
+	bot_way_t way;
+	dl_link_t link;
+	int stuck_t0, stuck_n;
+	const char *stuck_by, *stuck_did;
+	vec3_t stuck_at;
+
+	dl_note_t note[DL_NOTES];	// the numbers a rule weighed when it spoke
+	const char *lift_by, *lift_of;
+	int lift_frame;
+
+	int cond_frame, cond_n;
+	struct { const char *name; float v, lim; signed char ok; qboolean num; } cond[8];
+
+	int pick_frame;
+	const char *pick_by;
+	int ray_frame, ray_slot;
+	const char *ray, *ray_met;
+	vec3_t ray_from, ray_end;
 
 	dl_plan_t plan, src;
 	dl_opts_t drawn[2];		// what the last 5 s goal and the last sniper's post were drawn from
@@ -68,6 +100,8 @@ typedef struct
 
 	int heal_frame;
 	float heal_near;
+	int heal_ok_frame;
+	const char *heal_ok;
 	qboolean heal_cover, hurt;
 
 	int cap_sec, cap_n, lost;
@@ -140,14 +174,14 @@ static void dl_opts(char *opts, size_t osize, char *pts, size_t psize, const dl_
 	for (int i = 0; i < o->n; i++)
 	{
 		const float w = o->o[i].w / div;
-		dl_cat(opts, osize, w >= 10.f ? "%s%s%s=%.0f" : "%s%s%s=%.2f", i ? ";" : "", o->o[i].pick ? "*" : "", o->o[i].name, w);
+		dl_cat(opts, osize, w >= 10.f ? "%s%s%s=%.0f%s" : "%s%s%s=%.2f%s", *opts ? ";" : "", o->o[i].pick ? "*" : "", o->o[i].name, w, o->o[i].parts);
 		if (o->o[i].has)
 			dl_pt(pts, psize, o->o[i].name, o->o[i].at);
 	}
 }
 
 // best: more is better (else less); the chosen one stays in the list whatever its weight
-static void dl_opt(dl_opts_t *o, const char *name, float w, const float *at, qboolean pick, qboolean more)
+static void dl_opt(dl_opts_t *o, const char *name, float w, const float *at, qboolean pick, qboolean more, const char *parts)
 {
 	int k = o->n;
 	o->sum += w;
@@ -170,6 +204,7 @@ static void dl_opt(dl_opts_t *o, const char *name, float w, const float *at, qbo
 	for (int i = last; i > k; i--)
 		o->o[i] = o->o[i - 1];
 	Q_strlcpy(o->o[k].name, name, sizeof(o->o[k].name));
+	Q_strlcpy(o->o[k].parts, parts ? parts : "", sizeof(o->o[k].parts));
 	o->o[k].w = w;
 	o->o[k].pick = pick;
 	o->o[k].has = at != NULL;
@@ -187,7 +222,7 @@ static qboolean dl_live(void)
 // One row. id = what must differ from the topic's last row for this one to be written (NULL: always)
 static void dl_row(edict_t *self, dl_t *d, int topic, const char *id, int other, const char *code, const char *nums, const char *pts, const char *opts)
 {
-	char val[1024];
+	char val[2048];
 	const int sec = level.framenum / HZ;
 	if (id)
 	{
@@ -247,6 +282,7 @@ void BOTLIB_DLogReset(void)
 	{
 		dl[i].goal = INVALID;
 		dl[i].enemy = -1;
+		dl[i].way.to = INVALID;
 		dl[i].plan.other = dl[i].src.other = -1;
 	}
 }
@@ -281,22 +317,146 @@ void BOTLIB_DLogGoalEnd(edict_t *self, const char *why)
 	dl_of(self)->end = why;
 }
 
+// The numbers a rule weighed; the row that names the rule next takes them along
+void BOTLIB_DLogRule(edict_t *self, const char *rule, const char *name, float v)
+{
+	dl_t *d = dl_of(self);
+	int k = 0;
+	for (int i = 0; i < DL_NOTES; i++)
+	{
+		if (d->note[i].rule && !strcmp(d->note[i].rule, rule))
+		{
+			k = i;
+			break;
+		}
+		if (d->note[i].frame < d->note[k].frame)
+			k = i;
+	}
+	dl_note_t *n = &d->note[k];
+	if (!n->rule || strcmp(n->rule, rule) || n->frame != level.framenum)
+		n->nums[0] = 0;
+	n->rule = rule;
+	n->frame = level.framenum;
+	dl_num(n->nums, sizeof(n->nums), name, v);
+}
+
+void BOTLIB_DLogRuleWord(edict_t *self, const char *rule, const char *name, const char *word)
+{
+	dl_t *d = dl_of(self);
+	BOTLIB_DLogRule(self, rule, "n", 0.f);
+	for (int i = 0; i < DL_NOTES; i++)
+		if (d->note[i].rule && !strcmp(d->note[i].rule, rule))
+		{
+			d->note[i].nums[0] = 0;
+			dl_by(d->note[i].nums, sizeof(d->note[i].nums), name, word);
+		}
+}
+
+static void dl_noted(const dl_t *d, char *nums, size_t size, const char *rule, float secs)
+{
+	for (int i = 0; rule && i < DL_NOTES; i++)
+		if (d->note[i].rule && !strcmp(d->note[i].rule, rule) && level.framenum - d->note[i].frame <= (int)(secs * HZ) && d->note[i].nums[0])
+			dl_cat(nums, size, "%s%s", *nums ? " " : "", d->note[i].nums);
+}
+
+// One condition of the trigger, in the order the code asks; name NULL begins a new question
+void BOTLIB_DLogCond(edict_t *self, const char *name, qboolean ok, qboolean num, float v, float lim)
+{
+	dl_t *d = dl_of(self);
+	if (!name)
+	{
+		d->cond_n = 0;
+		d->cond_frame = level.framenum;
+		return;
+	}
+	if (d->cond_n >= (int)q_countof(d->cond))
+		return;
+	d->cond[d->cond_n].name = name;
+	d->cond[d->cond_n].ok = ok;
+	d->cond[d->cond_n].num = num;
+	d->cond[d->cond_n].v = v;
+	d->cond[d->cond_n++].lim = lim;
+}
+
+static void dl_conds(const dl_t *d, char *opts, size_t size)
+{
+	static const char *const order[] = { "reaction", "recoil", "settle", "off-cone", "clear" };
+	int k = 0, no = -1;
+	for (int i = 0; i < d->cond_n; i++)
+		if (!d->cond[i].ok)
+			no = i;
+	dl_cat(opts, size, "sight=1");
+	for (int i = 0; i < (int)q_countof(order); i++)
+		if (k < d->cond_n && !strcmp(d->cond[k].name, order[i]))
+		{
+			dl_cat(opts, size, ";%s%s=%d", k == no ? "*" : "", order[i], d->cond[k].ok);
+			if (d->cond[k].num)
+				dl_cat(opts, size, ":%.1f:%.1f", d->cond[k].v, d->cond[k].lim);
+			k++;
+		}
+		else
+			dl_cat(opts, size, ";%s=-", order[i]);
+	for (; k < d->cond_n; k++)
+	{
+		dl_cat(opts, size, ";%s%s=%d", k == no ? "*" : "", d->cond[k].name, d->cond[k].ok);
+		if (d->cond[k].num)
+			dl_cat(opts, size, ":%.1f:%.1f", d->cond[k].v, d->cond[k].lim);
+	}
+}
+
+// Why FindEnemy took the one it took
+void BOTLIB_DLogPick(edict_t *self, const char *by)
+{
+	dl_t *d = dl_of(self);
+	d->pick_by = by;
+	d->pick_frame = level.framenum;
+}
+
+// The line that did not reach an enemy. Kept once, from the frame he was lost: later ones would tell where he went
+void BOTLIB_DLogRay(edict_t *self, const edict_t *enemy, const char *ray, const vec3_t from, const trace_t *tr)
+{
+	dl_t *d = dl_of(self);
+	const edict_t *e = tr->ent;
+	if (dl_slot(enemy) != d->enemy || d->lost_frame || d->ray_frame > d->seen_last)
+		return;
+	d->ray_frame = level.framenum;
+	d->ray_slot = dl_slot(enemy);
+	d->ray = ray;
+	d->ray_met = !e || e == g_edicts ? (tr->contents & CONTENTS_WINDOW ? "glass" : "world") : e->client && IS_ALIVE(e) ? (OnSameTeam(self, (edict_t *)e) ? "mate" : "body") :
+		e->client || (e->svflags & SVF_DEADMONSTER) ? "dead" : e->classname && strstr(e->classname, "door") ? "door" :
+		(tr->contents & CONTENTS_WINDOW) || (e->classname && !strcmp(e->classname, "func_explosive")) ? "glass" : "other";
+	VectorCopy(from, d->ray_from);
+	VectorCopy(tr->endpos, d->ray_end);
+}
+
+void BOTLIB_DLogWay(edict_t *self, const bot_way_t *w)
+{
+	dl_of(self)->way = *w;
+}
+
 void BOTLIB_DLogGoalNum(edict_t *self, qboolean plan, const char *name, float v)
 {
 	dl_plan_t *p = plan ? &dl_of(self)->plan : &dl_of(self)->src;
 	dl_num(p->nums, sizeof(p->nums), name, v);
 }
 
-static void dl_chance(dl_opts_t *o, char kind, int num, float w, const float *at, qboolean pick)
+// a factor of an option's chance; 1 = it changed nothing and is left out
+static void dl_part(char *parts, size_t size, const char *name, float v)
+{
+	if (fabsf(v - 1.f) >= 0.005f)
+		dl_cat(parts, size, v >= 10.f ? ":%s~%.0f" : v >= 0.1f ? ":%s~%.2f" : ":%s~%.4f", name, v);
+}
+
+static void dl_chance(dl_opts_t *o, char kind, int num, float w, const float *at, qboolean pick, const char *parts)
 {
 	char name[12];
 	Q_snprintf(name, sizeof(name), "%c%d", kind, num);
 	o->scale = "p";
-	dl_opt(o, name, w, at, pick, true);
+	dl_opt(o, name, w, at, pick, true, parts);
 }
 
 // A draw that stands for a while: 0 = the 5 s goal, 1 = the post. num < 0 begins a new one
-void BOTLIB_DLogDrawn(const edict_t *self, int which, int num, float w, const float *at, qboolean pick)
+void BOTLIB_DLogDrawn(const edict_t *self, int which, int num, float w, const float *at, qboolean pick, const char *parts)
 {
 	dl_t *d = dl_of(self);
 	if (num < 0)
@@ -305,7 +465,7 @@ void BOTLIB_DLogDrawn(const edict_t *self, int which, int num, float w, const fl
 		d->drawn_frame[which] = level.framenum;
 	}
 	else
-		dl_chance(&d->drawn[which], 'z', num, w, at, pick);
+		dl_chance(&d->drawn[which], 'z', num, w, at, pick, parts);
 }
 
 // The planned route is the one drawn then
@@ -316,35 +476,103 @@ void BOTLIB_DLogUseDrawn(edict_t *self, int which)
 	BOTLIB_DLogGoalNum(self, true, "drawn", (level.framenum - d->drawn_frame[which]) * FRAMETIME);
 }
 
-// The model's own choice of next zone or 1 s step with the chances it drew from; goal_zone >= 0: a 5 s goal, kept for later
-void BOTLIB_DLogModel(edict_t *self, const bm_model_t *m, const bm_bot_t *b, const bm_row_t *r, const float *L, const bm_zone_w_t *zw, const bm_decision_t *d, int goal_zone,
-	int contact, int step)
+void BOTLIB_DLogDrawnRoll(const edict_t *self, int which, float u)
 {
-	float w[BM_K_GOAL_MAX];
+	dl_of(self)->drawn[which].roll = u + 1.f;
+}
+
+void BOTLIB_DLogPart(char *parts, size_t size, const char *name, float v)
+{
+	dl_part(parts, size, name, v);
+}
+
+// Which rule gave which of the zone weights: rule i's are the entries up to dl_zw_to[i]
+static const char *const dl_zw_name[4] = { "mate", "zone", "post", "own" };
+static int dl_zw_to[4];
+void BOTLIB_DLogZoneRule(int rule, const bm_zone_w_t *zw)
+{
+	dl_zw_to[rule] = zw ? zw->n : 0;
+}
+
+// What the network was given about a zone it may go to: how often people went there from here, how many mates are there now
+static void dl_facts(char *parts, size_t size, const bm_model_t *m, const bm_bot_t *b, const float *F, int zone, int head)
+{
+	const int k = head < 0 ? 6 : m->k_goal < BM_K_GOAL ? m->k_goal : BM_K_GOAL;
+	const short *rank = head < 0 ? m->exit_rank + 6 * b->zone : m->goal_rank[head] + m->k_goal * b->zone;
+	const int often = head < 0 ? BM_F_LP0 : head ? BM_F_CONTACTP0 : BM_F_GOALP0;
+	for (int i = 0; i < k; i++)
+		if (rank[i] == zone)
+		{
+			dl_cat(parts, size, ":often?%.2f", fmaxf(expf(F[often + i]) - 0.01f, 0.f));
+			break;
+		}
+	const short *exits = m->exit_rank + 6 * b->zone;
+	for (int i = 0; i < 6; i++)
+		if (exits[i] == zone && F[BM_F_OCC0 + i] > 0.f)
+			dl_cat(parts, size, ":mates?%d", (int)rintf(F[BM_F_OCC0 + i] * 3.f));
+}
+
+// The model's own choice of next zone or 1 s step with the chances it drew from; goal_zone >= 0: a 5 s goal, kept for later.
+// own: the player's habit per step, or NULL; u: the number the draw used; F: what the network was given
+void BOTLIB_DLogModel(edict_t *self, const bm_model_t *m, const bm_bot_t *b, const bm_row_t *r, const float *L, const bm_zone_w_t *zw, const bm_decision_t *d, int goal_zone,
+	int contact, int step, const float *own, float u, const float *F)
+{
+	float w[BM_K_GOAL_MAX], raw[BM_K_GOAL_MAX], sum = 0.f;
 	short z[BM_K_GOAL_MAX];
+	char parts[56];
+	dl_opts_t *o = &dl_of(self)->plan.opts;
 	if (step)
 	{
 		double xy[2 * BM_K_DISP];
 		BM_DispTargets(m, b, r, xy);
 		BM_StepWeights(L, d->mask, w);
 		for (int i = 0; i < BM_K_DISP; i++)
+			sum += w[i];
+		for (int i = 0; i < BM_K_DISP; i++)
 			if (w[i] > 0.f)
 			{
 				const vec3_t at = { (float)xy[2 * i], (float)xy[2 * i + 1], r->z };
-				dl_chance(&dl_of(self)->plan.opts, 'c', i, w[i], at, i == d->disp);
+				parts[0] = 0;
+				dl_part(parts, sizeof(parts), "people", w[i] / sum);
+				if (own)
+					dl_part(parts, sizeof(parts), "own", own[i]);
+				dl_chance(o, 'c', i, w[i] * (own ? own[i] : 1.f), at, i == d->disp, parts);
 			}
+		o->roll = u + 1.f;
 		return;
 	}
-	const int n = goal_zone >= 0 ? BM_GoalWeights(m, b, L, contact ? 1 : 0, zw, z, w) : BM_NextWeights(m, b, L, zw, z, w);
+	const int head = goal_zone < 0 ? -1 : contact ? 1 : 0;
+	if (head >= 0)
+		BM_GoalWeights(m, b, L, head, NULL, z, raw);
+	else
+		BM_NextWeights(m, b, L, NULL, z, raw);
+	const int n = head >= 0 ? BM_GoalWeights(m, b, L, head, zw, z, w) : BM_NextWeights(m, b, L, zw, z, w);
 	const int pick = goal_zone >= 0 ? goal_zone : d->next_zone;
 	if (goal_zone >= 0)
-		BOTLIB_DLogDrawn(self, 0, -1, 0.f, NULL, false);
+	{
+		BOTLIB_DLogDrawn(self, 0, -1, 0.f, NULL, false, NULL);
+		o = &dl_of(self)->drawn[0];
+	}
+	for (int i = 0; i < n; i++)
+		sum += raw[i];
 	for (int i = 0; i < n; i++)
 		if (w[i] > 0.f)
 		{
 			const vec3_t at = { (float)m->zone_centre[3 * z[i]], (float)m->zone_centre[3 * z[i] + 1], (float)m->zone_centre[3 * z[i] + 2] };
-			dl_chance(goal_zone >= 0 ? &dl_of(self)->drawn[0] : &dl_of(self)->plan.opts, 'z', z[i], w[i], at, z[i] == pick);
+			parts[0] = 0;
+			dl_part(parts, sizeof(parts), "people", raw[i] / sum);
+			for (int k = 0, e = 0; k < 4 && zw; k++)
+			{
+				float mul = 1.f;
+				for (; e < dl_zw_to[k] && e < zw->n; e++)
+					if (zw->zone[e] == z[i])
+						mul *= zw->mul[e];
+				dl_part(parts, sizeof(parts), dl_zw_name[k], mul);
+			}
+			dl_facts(parts, sizeof(parts), m, b, F, z[i], head);
+			dl_chance(o, 'z', z[i], w[i], at, z[i] == pick, parts);
 		}
+	o->roll = u + 1.f;
 }
 
 void BOTLIB_DLogHunt(const edict_t *self, int slot, float age, const vec3_t at, float mates, float enemies)
@@ -371,6 +599,12 @@ void BOTLIB_DLogLayer(edict_t *self, const char *layer)
 		d->walk_by = layer;
 	if (i->dodge != d->dodge)
 		d->dodge_by = layer;
+	if (was && !is)
+	{
+		d->lift_by = layer;
+		d->lift_of = d->hold_by;
+		d->lift_frame = level.framenum;
+	}
 	d->hold_until = i->hold_until;
 	d->speed = i->speed;
 	d->dodge = i->dodge;
@@ -559,12 +793,41 @@ static qboolean dl_node(int n)
 	return n != INVALID && n >= 0 && n < numnodes;
 }
 
+// *r0 = the way taken, x1 x2 = side ways it beat, as whole ways: cost and the parts that add up to it. n1.. = a link on the way he could not take
+static void dl_way(const bot_way_t *w, char *opts, size_t osize, char *pts, size_t psize)
+{
+	static const char *const part[WAY_PARTS] = { "len", "link", "fall", "hard", "ladder", "mate", "busy", "avoid", "other" };
+	char name[8];
+	for (int i = 0; i < w->n; i++)
+	{
+		Q_snprintf(name, sizeof(name), "%c%d", i ? 'x' : 'r', i);
+		dl_cat(opts, osize, "%s%s%s=%.0f", *opts ? ";" : "", i ? "" : "*", name, w->cost[i]);
+		for (int k = 0; k < WAY_PARTS; k++)
+			if (fabsf(w->part[i][k]) >= 1.f)
+				dl_cat(opts, osize, ":%s~%.0f", part[k], w->part[i][k]);
+		if (i)
+		{
+			dl_pt(pts, psize, name, nodes[w->meet[i]].origin);
+			name[0] = 'y';
+			dl_pt(pts, psize, name, nodes[w->mid[i]].origin);
+		}
+	}
+	for (int i = 0; i < w->n_no; i++)
+	{
+		char why[24];
+		dl_word(why, sizeof(why), w->no_why[i]);
+		Q_snprintf(name, sizeof(name), "n%d", i + 1);
+		dl_cat(opts, osize, ";%s=-:%s:%d-%d", name, why, w->no_from[i], w->no_to[i]);
+		dl_pt(pts, psize, name, nodes[w->no_to[i]].origin);
+	}
+}
+
 static void dl_goal(edict_t *self, dl_t *d)
 {
 	const bot_t *b = &self->bot;
 	const int goal = b->state == BOT_MOVE_STATE_MOVE && dl_node(b->goal_node) ? b->goal_node : INVALID;
 	int list[MAX_NODELIST], n = 0;
-	char nums[160] = "", pts[512] = "", opts[128] = "";
+	char nums[224] = "", pts[900] = "", opts[800] = "";
 
 	if (goal == INVALID)
 	{
@@ -629,7 +892,15 @@ static void dl_goal(edict_t *self, dl_t *d)
 	for (int i = 0, m = n < DL_ROUTE ? n : DL_ROUTE; i < m; i++)
 		dl_pt(pts, sizeof(pts), "r", nodes[list[m > 1 ? i * (n - 1) / (m - 1) : 0]].origin);
 	if (fresh)
+	{
+		if (d->src.opts.roll > 0.f)
+			dl_num(nums, sizeof(nums), "roll", d->src.opts.roll - 1.f);
+		else if (d->src.src)
+			dl_by(nums, sizeof(nums), "roll", "rule");
 		dl_opts(opts, sizeof(opts), pts, sizeof(pts), &d->src.opts);
+	}
+	if (d->way.to == goal && d->way.n)
+		dl_way(&d->way, opts, sizeof(opts), pts, sizeof(pts));
 	dl_row(self, d, DT_GOAL, NULL, fresh ? d->src.other : -1, code, nums, pts, opts);
 
 	d->goal = goal;
@@ -657,16 +928,19 @@ static void dl_enemy(edict_t *self, dl_t *d)
 		{
 			const edict_t *old = d->enemy >= 0 && slot != d->enemy && !gone ? &g_edicts[d->enemy + 1] : NULL;
 			const qboolean change = old && old->inuse && IS_ALIVE(old) && now - d->seen_last <= DL_STEADY;
+			const qboolean picked = d->pick_by && d->pick_frame && now - d->pick_frame <= DL_STEADY && (d->pick_frame == now || d->pick_frame >= d->seen_last);
 			dl_opts_t o = { 0 };
 			o.scale = "";
 			dl_num(nums, sizeof(nums), "d", dist);
 			dl_num(nums, sizeof(nums), "hp", en->health);
 			if (change)
 			{
-				dl_by(nums, sizeof(nums), "by", self->client->attacker == en && now - a->last_hit_frame < HZ ? "hit-by-him" : en->health < 35 && old->health > 70 ? "nearly-dead" : "nearer");
+				dl_by(nums, sizeof(nums), "by", picked ? d->pick_by : "unclear");
 				dl_num(nums, sizeof(nums), "old", d->enemy);
 			}
-			else if (slot == d->enemy && gone)
+			else if (picked)
+				dl_by(nums, sizeof(nums), "by", d->pick_by);
+			if (!change && slot == d->enemy && gone)
 				dl_num(nums, sizeof(nums), "gone", dl_s(now - d->seen_last));
 			if (a->react_done_frame > now)
 				dl_num(nums, sizeof(nums), "react", dl_s(a->react_done_frame - now));
@@ -680,7 +954,13 @@ static void dl_enemy(edict_t *self, dl_t *d)
 					if (!c || !c->inuse || dl_slot(c) < 0)
 						continue;
 					Q_snprintf(name, sizeof(name), "%c%d", b->enemies_weight[i] >= 150 ? 's' : 'b', dl_slot(c));
-					dl_opt(&o, name, VectorDistance(self->s.origin, (float *)c->s.origin), c->s.origin, c == en, false);
+					vec3_t fwd, to;
+					char aim[24];
+					AngleVectors(c->client->v_angle, fwd, NULL, NULL);
+					VectorSubtract(self->s.origin, c->s.origin, to);
+					VectorNormalize(to);
+					Q_snprintf(aim, sizeof(aim), ":aim?%.0f", RAD2DEG(acosf(Q_clipf(DotProduct(fwd, to), -1.f, 1.f))));
+					dl_opt(&o, name, VectorDistance(self->s.origin, (float *)c->s.origin), c->s.origin, c == en, false, aim);
 				}
 			dl_opts(opts, sizeof(opts), pts, sizeof(pts), &o);
 			dl_row(self, d, DT_ENEMY, NULL, slot, change ? "switch" : "seen", nums, pts, opts);
@@ -751,7 +1031,18 @@ static void dl_shot(edict_t *self, dl_t *d, const usercmd_t *c, const char *fire
 			dl_row(self, d, DT_SHOT, id, dl_slot(near), "unnoticed", nums, NULL, NULL);
 		}
 		else if (d->clear_since)
-			dl_row(self, d, DT_SHOT, "none", -1, "none", NULL, NULL, NULL);
+		{
+			char pts[96] = "";
+			if (d->ray_slot >= 0 && d->ray_frame && d->ray_slot == d->enemy && now - d->ray_frame <= DL_STEADY + 1)
+			{
+				dl_by(nums, sizeof(nums), "ray", d->ray);
+				dl_by(nums, sizeof(nums), "met", d->ray_met);
+				dl_pt(pts, sizeof(pts), "f", d->ray_from);
+				dl_pt(pts, sizeof(pts), "m", d->ray_end);
+				dl_pt(pts, sizeof(pts), "e", d->enemy_at);
+			}
+			dl_row(self, d, DT_SHOT, "none", -1, "none", nums, pts, *pts ? "*sight=0" : NULL);
+		}
 		d->clear_since = 0;
 		return;
 	}
@@ -766,7 +1057,7 @@ static void dl_shot(edict_t *self, dl_t *d, const usercmd_t *c, const char *fire
 		code = "fires";
 		d->shot_told = d->shot_frame;
 	}
-	else if (cl->bandaging)
+	else if (cl->bandaging || cl->bandage_stopped)
 		code = "bandaging";
 	else if (ws == WEAPON_RELOADING)
 		code = "reload";
@@ -816,8 +1107,13 @@ static void dl_shot(edict_t *self, dl_t *d, const usercmd_t *c, const char *fire
 		dl_num(nums, sizeof(nums), "rounds", rounds);
 	else if (!strcmp(code, "zoom"))
 		dl_num(nums, sizeof(nums), "fov", cl->desired_fov);
+	char opts[256] = "";
+	if (d->cond_frame == now)
+		dl_conds(d, opts, sizeof(opts));
+	else
+		Q_strlcpy(opts, "sight=1;*asked=0", sizeof(opts));
 	dl_id(id, sizeof(id), code, by);
-	dl_row(self, d, DT_SHOT, id, dl_slot(en), code, nums, NULL, NULL);
+	dl_row(self, d, DT_SHOT, id, dl_slot(en), code, nums, NULL, opts);
 }
 
 static void dl_move(edict_t *self, dl_t *d, const usercmd_t *c)
@@ -826,7 +1122,7 @@ static void dl_move(edict_t *self, dl_t *d, const usercmd_t *c)
 	const bot_intent_t *in = &b->intent;
 	const int now = level.framenum;
 	const char *own = TELE_OwnLast(self, TOWN_MOWN), *code, *by = NULL;
-	char nums[160] = "", pts[48] = "", id[64];
+	char nums[288] = "", pts[48] = "", id[64];
 	vec3_t to;
 	float bound = 0.f;
 	int phase = 0;
@@ -915,6 +1211,12 @@ static void dl_move(edict_t *self, dl_t *d, const usercmd_t *c)
 		if (*rest)
 			dl_cat(nums, sizeof(nums), " %s", rest);
 	}
+	dl_noted(d, nums, sizeof(nums), by ? by : code, 2.f);
+	if (d->lift_by && d->lift_frame == now)
+	{
+		dl_by(nums, sizeof(nums), "lifts", d->lift_of ? d->lift_of : "stop");
+		dl_by(nums, sizeof(nums), "lifted-by", d->lift_by);
+	}
 	if (has_to)
 		dl_pt(pts, sizeof(pts), "l", to);
 	dl_row(self, d, DT_MOVE, id, -1, code, nums, pts, NULL);
@@ -966,6 +1268,7 @@ static void dl_gun(edict_t *self, dl_t *d)
 		dl_num(nums, sizeof(nums), "max", max);
 		if (unseen < 60.f)
 			dl_num(nums, sizeof(nums), "unseen", unseen);
+		dl_noted(d, nums, sizeof(nums), "reload", 0.3f);
 		dl_row(self, d, DT_GUN, NULL, -1, "reload", nums, NULL, NULL);
 	}
 	else if (ws != WEAPON_RELOADING && d->wstate == WEAPON_RELOADING)
@@ -979,6 +1282,7 @@ static void dl_gun(edict_t *self, dl_t *d)
 		dl_by(nums, sizeof(nums), "by", d->gun_wait);
 		dl_num(nums, sizeof(nums), "rounds", rounds);
 		dl_num(nums, sizeof(nums), "max", max);
+		dl_noted(d, nums, sizeof(nums), "reload", 0.f);
 		dl_row(self, d, DT_GUN, id, -1, "noreload", nums, NULL, NULL);
 	}
 	d->wstate = ws;
@@ -1003,7 +1307,11 @@ static void dl_heal(edict_t *self, dl_t *d)
 	}
 	d->hurt = true;
 	if (cl->bandaging)
+	{
 		code = "bandage";
+		if (d->heal_ok_frame && now - d->heal_ok_frame <= 2)
+			by = d->heal_ok;
+	}
 	else
 	{
 		code = "wait";
@@ -1032,11 +1340,366 @@ static void dl_heal(edict_t *self, dl_t *d)
 	if (by && !strcmp(by, "delay"))
 		dl_num(nums, sizeof(nums), "left", dl_s(b->bot_bandage_delay_time - now));
 	if (asked && d->heal_near < 99999.f)
+	{
 		dl_num(nums, sizeof(nums), "near", d->heal_near);
+		dl_num(nums, sizeof(nums), "far", 1024.f);
+	}
 	dl_row(self, d, DT_HEAL, id, -1, code, nums, NULL, NULL);
 }
 
 // Once per bot and frame, after the last layer. c = NULL: a gap jump owns the frame and plays its own commands
+// What let him bandage; passes the condition's answer through
+qboolean BOTLIB_DLogHealOk(edict_t *self, const char *by, qboolean ok)
+{
+	if (ok && bot_tele_why->value)
+	{
+		dl_t *d = dl_of(self);
+		d->heal_ok = by;
+		d->heal_ok_frame = level.framenum;
+	}
+	return ok;
+}
+
+static int dl_link_type(int from, int to)
+{
+	for (int i = 0; dl_node(from) && dl_node(to) && i < nodes[from].num_links; i++)
+		if (nodes[from].links[i].targetNode == to)
+			return nodes[from].links[i].targetNodeType;
+	return -1;
+}
+
+static qboolean dl_rung(int from, int to)
+{
+	const int t = dl_link_type(from, to);
+	return t == NODE_LADDER || t == NODE_LADDER_UP || t == NODE_LADDER_DOWN;
+}
+
+// kind = the map's own type of the link, sort = what the code makes of it, nodes = its two ends; places f and t
+static void dl_link_name(int from, int to, char *nums, size_t nsize, char *pts, size_t psize)
+{
+	const int type = dl_link_type(from, to);
+	if (!dl_node(from) || !dl_node(to))
+		return;
+	if (type >= 0)
+		dl_by(nums, nsize, "kind", BOTLIB_LinkName(type));
+	dl_by(nums, nsize, "sort", BOTLIB_GapIs(from, to) ? "gap" : BOTLIB_PDropLink(from, to) >= 0 ? "pdrop" : BOTLIB_ClimbIs(from, to) ? "climb" :
+		type == NODE_JUMP && BOTLIB_UplinkIs(from, to) ? "uplink" : NULL);
+	dl_cat(nums, nsize, "%snodes=%d-%d", *nums ? " " : "", from, to);
+	dl_pt(pts, psize, "f", nodes[from].origin);
+	dl_pt(pts, psize, "t", nodes[to].origin);
+}
+
+// The bot takes the link it is on out of its way for a while
+void BOTLIB_DLogBlocked(edict_t *self, const char *why, int secs)
+{
+	dl_t *d = dl_of(self);
+	const bot_t *b = &self->bot;
+	char nums[160] = "", pts[96] = "";
+	if (!dl_live() || !IS_ALIVE(self))
+		return;
+	dl_by(nums, sizeof(nums), "by", why);
+	dl_num(nums, sizeof(nums), "secs", secs);
+	dl_num(nums, sizeof(nums), "v", hypotf(self->velocity[0], self->velocity[1]));
+	if (dl_node(b->next_node))
+		dl_pt(pts, sizeof(pts), "l", nodes[b->next_node].origin);
+	dl_link_name(b->current_node, b->next_node, nums, sizeof(nums), pts, sizeof(pts));
+	dl_row(self, d, DT_JUMP, NULL, -1, "blocked", nums, pts, NULL);
+}
+
+// A jump with its own executor (botlib_gapj.c) has ended; what = its own word
+void BOTLIB_DLogGapEnd(edict_t *self, const char *what, int from, int to, const vec3_t take, const vec3_t land, float v, float want, int tries, int secs10, int hp, qboolean shot)
+{
+	dl_t *d = dl_of(self);
+	char nums[224] = "", pts[160] = "";
+	vec3_t miss;
+	if (!dl_live() || !IS_ALIVE(self))
+		return;
+	VectorSubtract(self->s.origin, land, miss);
+	dl_by(nums, sizeof(nums), "out", !strcmp(what, "landed") ? "made" : shot ? "hit" : !strcmp(what, "hung") ? "edge" : !strcmp(what, "past") ? "past" : !strcmp(what, "missed") ? "short" :
+		self->bot.see_enemies ? "fight" : "givenup");
+	dl_by(nums, sizeof(nums), "word", what);
+	dl_num(nums, sizeof(nums), "try", tries);
+	dl_num(nums, sizeof(nums), "v", v);
+	if (want > 0.f)
+		dl_num(nums, sizeof(nums), "want", want);
+	dl_num(nums, sizeof(nums), "miss", hypotf(miss[0], miss[1]));
+	dl_num(nums, sizeof(nums), "low", -miss[2]);
+	dl_num(nums, sizeof(nums), "hp", -hp);
+	dl_num(nums, sizeof(nums), "secs", secs10 * 0.1f);
+	dl_link_name(from, to, nums, sizeof(nums), pts, sizeof(pts));
+	dl_pt(pts, sizeof(pts), "p", take);
+	dl_pt(pts, sizeof(pts), "w", land);
+	dl_pt(pts, sizeof(pts), "s", self->s.origin);
+	dl_row(self, d, DT_LINK, NULL, -1, "end", nums, pts, NULL);
+}
+
+// He stands at a jump of his way and does not take it now
+void BOTLIB_DLogSkip(edict_t *self, const char *by, int from, int to, float secs)
+{
+	char nums[160] = "", pts[96] = "";
+	if (!dl_live() || !IS_ALIVE(self))
+		return;
+	dl_by(nums, sizeof(nums), "by", by);
+	dl_num(nums, sizeof(nums), "secs", secs);
+	dl_link_name(from, to, nums, sizeof(nums), pts, sizeof(pts));
+	dl_row(self, dl_of(self), DT_LINK, NULL, -1, "skip", nums, pts, NULL);
+}
+
+// A fall that hurt: the link's rows do not cover those off a plain way
+void BOTLIB_DLogFell(edict_t *self, const char *src, const vec3_t from, int hp)
+{
+	dl_t *d = dl_of(self);
+	char nums[96] = "", pts[64] = "", by[32];
+	Q_strlcpy(by, src, sizeof(by));
+	if (strchr(by, '('))
+		*strchr(by, '(') = 0;
+	if (!dl_live())
+		return;
+	dl_by(nums, sizeof(nums), "by", by);
+	dl_num(nums, sizeof(nums), "hp", hp);
+	dl_num(nums, sizeof(nums), "fall", from[2] - self->s.origin[2]);
+	dl_pt(pts, sizeof(pts), "p", from);
+	dl_pt(pts, sizeof(pts), "s", self->s.origin);
+	dl_row(self, d, DT_LINK, NULL, -1, "fell", nums, pts, NULL);
+}
+
+// A stuck rule speaks: by = the rule, did = what it tries; secs = how long it has gone on
+void BOTLIB_DLogStuck(edict_t *self, const char *by, const char *did, float secs)
+{
+	dl_t *d = dl_of(self);
+	char nums[160] = "", pts[96] = "";
+	if (!dl_live() || !IS_ALIVE(self))
+		return;
+	if (!d->stuck_by)
+	{
+		d->stuck_t0 = level.framenum - (int)(secs * HZ);
+		d->stuck_n = 0;
+		VectorCopy(self->s.origin, d->stuck_at);
+	}
+	d->stuck_by = by;
+	d->stuck_did = did;
+	dl_by(nums, sizeof(nums), "by", by);
+	dl_by(nums, sizeof(nums), "did", did);
+	dl_num(nums, sizeof(nums), "n", ++d->stuck_n);
+	dl_num(nums, sizeof(nums), "secs", dl_s(level.framenum - d->stuck_t0));
+	dl_link_name(self->bot.current_node, self->bot.next_node, nums, sizeof(nums), pts, sizeof(pts));
+	dl_pt(pts, sizeof(pts), "s", self->s.origin);
+	dl_row(self, d, DT_LINK, NULL, -1, "stuck", nums, pts, NULL);
+}
+
+static void dl_link_row(edict_t *self, dl_t *d, const char *code, const char *out, const char *by)
+{
+	const dl_link_t *l = &d->link;
+	char nums[224] = "", pts[128] = "";
+	const qboolean end = out != NULL, ladder = dl_rung(l->from, l->to) || (dl_node(l->to) && nodes[l->to].type == NODE_LADDER);
+	vec3_t way, d1;
+	dl_by(nums, sizeof(nums), "out", out);
+	dl_by(nums, sizeof(nums), "by", by);
+	if (l->tries)
+		dl_num(nums, sizeof(nums), "try", l->tries);
+	VectorSubtract(l->b, l->a, way);
+	way[2] = 0.f;
+	const float len = VectorNormalize(way);
+	if (ladder)
+		dl_by(nums, sizeof(nums), "came", l->up ? "below" : "above");
+	else if (l->tries)
+	{
+		dl_num(nums, sizeof(nums), "v", l->v);
+		if (!end)
+		{
+			// what a flight from here to the link's end asks for: 270 u/s up at a jump, gravity 800
+			const float up = self->velocity[2] > 100.f ? 270.f : 0.f, q = up * up + 1600.f * (l->off[2] - l->b[2]);
+			const float t = q >= 0.f ? (up + sqrtf(q)) / 800.f : 0.f;
+			if (t > 0.05f)
+				dl_num(nums, sizeof(nums), "want", hypotf(l->b[0] - l->off[0], l->b[1] - l->off[1]) / t);
+			if (len > 1.f)
+				dl_num(nums, sizeof(nums), "off", fabsf((l->off[0] - l->a[0]) * way[1] - (l->off[1] - l->a[1]) * way[0]));
+		}
+	}
+	if (end)
+	{
+		VectorSubtract(self->s.origin, l->b, d1);
+		dl_num(nums, sizeof(nums), "miss", hypotf(d1[0], d1[1]));
+		dl_num(nums, sizeof(nums), "low", -d1[2]);
+		dl_num(nums, sizeof(nums), "hp", l->hp - self->health);
+		if (l->shot)
+			dl_num(nums, sizeof(nums), "shot", l->shot);
+		dl_num(nums, sizeof(nums), "secs", dl_s(level.framenum - l->t0));
+	}
+	dl_link_name(l->from, l->to, nums, sizeof(nums), pts, sizeof(pts));
+	if (l->tries && !ladder)
+		dl_pt(pts, sizeof(pts), "p", l->off);
+	if (ladder)
+		dl_pt(pts, sizeof(pts), "w", l->b);
+	if (end)
+		dl_pt(pts, sizeof(pts), "s", self->s.origin);
+	dl_row(self, d, DT_LINK, NULL, -1, code, nums, pts, NULL);
+}
+
+// Where he came down against where the link ends
+static const char *dl_landed(const edict_t *self, const dl_link_t *l)
+{
+	vec3_t way, on;
+	VectorSubtract(l->b, l->off, way);
+	way[2] = 0.f;
+	const float len = VectorNormalize(way), low = l->b[2] - self->s.origin[2];
+	VectorSubtract(self->s.origin, l->off, on);
+	const float along = on[0] * way[0] + on[1] * way[1], side = fabsf(on[0] * way[1] - on[1] * way[0]);
+	if (fabsf(low) <= 24.f && (hypotf(self->s.origin[0] - l->b[0], self->s.origin[1] - l->b[1]) <= 64.f || (along >= len - 16.f && side <= 64.f)))
+		return "made";
+	if (BOTLIB_PDropLink(l->from, l->to) >= 0 && fabsf(low) <= 64.f && hypotf(self->s.origin[0] - l->b[0], self->s.origin[1] - l->b[1]) <= 128.f)
+		return "made";		// as BOTPDROP counts them
+	if (l->passed && low <= 40.f)
+		return "made";
+	if (l->b[2] < l->off[2] - 40.f && self->s.origin[2] > l->off[2] - 40.f && hypotf(on[0], on[1]) < 96.f)
+		return "stayed";	// a hop at the ledge, still up there
+	if (l->shot)
+		return "hit";
+	if (low > 64.f && l->off[2] - self->s.origin[2] > 64.f)
+		return "fell";
+	if (side > 48.f)
+		return "beside";
+	if (along >= len + 48.f)
+		return "past";
+	return l->vmin < 0.5f * l->v && l->v > 100.f ? "edge" : "short";
+}
+
+static void dl_link(edict_t *self, dl_t *d)
+{
+	dl_link_t *l = &d->link;
+	const bot_t *b = &self->bot;
+	const int now = level.framenum, cur = b->state == BOT_MOVE_STATE_MOVE ? b->current_node : INVALID, next = b->state == BOT_MOVE_STATE_MOVE ? b->next_node : INVALID;
+	const qboolean ground = self->groundentity != NULL, wet = self->waterlevel > 1, rungs = b->touching_ladder && !ground;
+	const float v = hypotf(self->velocity[0], self->velocity[1]);
+	const qboolean ladder = l->on && dl_node(l->to) && (dl_rung(l->from, l->to) || nodes[l->to].type == NODE_LADDER);
+	vec3_t to;
+	int phase;
+
+	if (d->stuck_by && VectorDistance(self->s.origin, d->stuck_at) > 64.f)
+	{
+		char nums[96] = "", pts[32] = "";
+		dl_by(nums, sizeof(nums), "by", d->stuck_did);
+		dl_num(nums, sizeof(nums), "n", d->stuck_n);
+		dl_num(nums, sizeof(nums), "secs", dl_s(now - d->stuck_t0));
+		dl_pt(pts, sizeof(pts), "s", self->s.origin);
+		dl_row(self, d, DT_LINK, NULL, -1, "free", nums, pts, NULL);
+		d->stuck_by = NULL;
+	}
+	if (BOTLIB_GapState(self, to, &phase) >= 0)
+	{
+		l->on = false;		// its executor tells its end
+		return;
+	}
+	if (l->on)
+	{
+		const char *quit = d->end;
+		float bound;
+		qboolean flying = false;
+		if (cur == l->to || (cur != l->from && b->node_list_current > l->at))
+			l->passed = true;
+		if (l->air && BOTLIB_PDropState(self, to, &bound, &flying) >= 0 && flying)
+			VectorCopy(to, l->b);
+		const qboolean gone = ladder ? !(cur == l->from && next == l->to) && !dl_rung(cur, next) && !(dl_node(next) && nodes[next].type == NODE_LADDER) : cur != l->from || next != l->to;
+		if (ladder)
+		{
+			if (self->s.origin[2] > l->top)
+				l->top = self->s.origin[2];
+			if (!l->tries && rungs)
+			{
+				l->tries = 1;
+				l->up = l->b[2] > self->s.origin[2];
+				l->top = self->s.origin[2];
+				l->t0 = now;
+				l->hp = self->health;
+				dl_link_row(self, d, "start", NULL, NULL);
+			}
+			if (gone || (l->tries && !rungs && ground))
+			{
+				const float low = l->b[2] - self->s.origin[2];
+				const qboolean there = fabsf(low) <= 32.f && hypotf(self->s.origin[0] - l->b[0], self->s.origin[1] - l->b[1]) <= 96.f;
+				if (rungs && gone && now - l->t0 < 20 * HZ && !quit)
+					return;		// still on the rungs
+				if (l->tries)
+					dl_link_row(self, d, "end", there ? "made" : l->up && low < -40.f ? "passed" : l->top - self->s.origin[2] > 64.f && l->up ? "fell" : b->see_enemies ? "fight" : "givenup", there ? NULL : quit);
+				l->on = false;
+				l->done = !gone;
+			}
+		}
+		else if (l->air)
+		{
+			l->vmin = fminf(l->vmin, v);
+			if (ground || wet || rungs)
+			{
+				const char *out = dl_landed(self, l);
+				dl_link_row(self, d, "end", out, wet ? "water" : rungs ? "ladder" : NULL);
+				l->air = false;
+				l->shot = 0;
+				l->on = !gone && strcmp(out, "made");
+				l->done = !strcmp(out, "made");
+				l->hp = self->health;
+				l->t0 = now;
+			}
+			else if (self->health < l->air_hp)
+				l->shot += l->air_hp - self->health;
+			l->air_hp = self->health;
+		}
+		else if (l->stood && !ground && !wet && !rungs && VectorDistance(self->s.origin, l->ground) > 4.f)
+		{
+			l->air = true;
+			l->tries++;
+			l->v = l->vmin = v;
+			l->air_hp = self->health;
+			VectorCopy(l->ground, l->off);
+			dl_link_row(self, d, "start", NULL, NULL);
+		}
+		else if (gone)
+		{
+			const qboolean there = cur == l->to || VectorDistance(self->s.origin, l->b) <= 48.f;
+			if (l->type == NODE_CROUCH ? now - l->t0 >= HZ / 2 : !there && (l->tries || now - l->t0 >= HZ))
+				dl_link_row(self, d, "end", there ? "made" : b->see_enemies ? "fight" : "givenup", there ? NULL : quit);
+			l->on = false;
+		}
+	}
+	if (ground)
+	{
+		VectorCopy(self->s.origin, l->ground);
+		l->stood = true;
+	}
+	if (l->on || !dl_node(cur) || !dl_node(next) || (l->done && cur == l->from && next == l->to))
+		return;
+	const int type = dl_link_type(cur, next);
+	l->done = false;
+	if (type != NODE_JUMP && type != NODE_BOXJUMP && type != NODE_STAND_DROP && type != NODE_CROUCH_DROP && type != NODE_UNSAFE_DROP && type != NODE_CROUCH &&
+		!dl_rung(cur, next) && nodes[next].type != NODE_LADDER && BOTLIB_PDropLink(cur, next) < 0)
+		return;
+	const qboolean stood = l->stood;
+	vec3_t ground_at;
+	VectorCopy(l->ground, ground_at);
+	memset(l, 0, sizeof(*l));
+	VectorCopy(ground_at, l->ground);
+	l->stood = stood;
+	l->on = true;
+	l->from = cur;
+	l->to = next;
+	l->at = b->node_list_current;
+	l->type = type;
+	l->t0 = now;
+	l->hp = self->health;
+	VectorCopy(nodes[cur].origin, l->a);
+	VectorCopy(nodes[next].origin, l->b);
+	if (dl_rung(cur, next) || nodes[next].type == NODE_LADDER)
+	{
+		// the piece ends where the way leaves the rungs
+		int k = b->node_list_current > 0 ? b->node_list_current : 0;
+		for (; k < b->node_list_count && k < MAX_NODELIST && dl_node(b->node_list[k]); k++)
+		{
+			VectorCopy(nodes[b->node_list[k]].origin, l->b);
+			if (nodes[b->node_list[k]].type != NODE_LADDER && b->node_list[k] != cur)
+				break;
+		}
+	}
+}
+
 void BOTLIB_DLogFrame(edict_t *self, const usercmd_t *c, const char *fire_why)
 {
 	dl_t *d = dl_of(self);
@@ -1047,10 +1710,12 @@ void BOTLIB_DLogFrame(edict_t *self, const usercmd_t *c, const char *fire_why)
 			memset(d, 0, sizeof(*d));
 			d->goal = INVALID;
 			d->enemy = -1;
+			d->way.to = INVALID;
 			d->plan.other = d->src.other = -1;
 		}
 		return;
 	}
+	dl_link(self, d);
 	dl_goal(self, d);
 	dl_enemy(self, d);
 	dl_shot(self, d, c, fire_why);

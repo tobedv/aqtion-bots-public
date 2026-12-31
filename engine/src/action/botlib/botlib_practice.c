@@ -543,7 +543,7 @@ static void pr_end(const char *why)
 	if (me && me->inuse && !me->is_bot)
 	{
 		if (practice->value == 2)
-			gi.centerprintf(me, "Step %d\n\n%d won, %d lost\n\nPress fire to go again", pr.step, pr.won, pr.lost);
+			gi.centerprintf(me, "%s\n\n%d won, %d lost\n\nPress fire to go again", pr.high ? va("Step %d beaten", pr.high) : "No step beaten", pr.won, pr.lost);
 		else
 			gi.centerprintf(me, "%d won, %d lost\n\n%d hits of %d shots, %d heads\n\nPress fire to go again", pr.won, pr.lost, pr.hits, pr.shots, pr.heads);
 	}

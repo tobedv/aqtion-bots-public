@@ -3887,10 +3887,14 @@ static qboolean BOTLIB_AIM_CanFireInner(edict_t* self);
 qboolean BOTLIB_AIM_CanFire(edict_t* self)
 {
 	qboolean r = BOTLIB_AIM_CanFireInner(self);
+	const qboolean dl_r = r;
 	if (BOTLIB_PersBits())
 		r = BOTLIB_PersTrigger(self, r, &self->bot.aim.fire_why, self->bot.aim.dbg_off, self->bot.aim.dbg_hw);
+	if (dl_r != r)
+		DLOG(BOTLIB_DLogCond(self, r ? "burst" : "gap", r, false, 0.f, 0.f));
 	if (r && BOTLIB_FirstHold(self))	// bot_snfirst
 	{
+		DLOG(BOTLIB_DLogCond(self, "first-sight", false, true, BOTLIB_FirstLeft(self), 0.f));
 		r = false;
 		self->bot.aim.fire_why = "first-sight";
 	}
@@ -3980,6 +3984,7 @@ static qboolean BOTLIB_AIM_CanFireInner(edict_t* self)
 	aim_stat_engaged++;
 
 	a->fire_why = "no-enemy";
+	DLOG(BOTLIB_DLogCond(self, NULL, false, false, 0.f, 0.f));
 	if (!self->enemy || !self->enemy->client)
 		return false;
 
@@ -4001,8 +4006,10 @@ static qboolean BOTLIB_AIM_CanFireInner(edict_t* self)
 	a->fire_why = "reaction";
 	// bot_pers 2: the reaction gate moves by how much earlier or later than their band the player fires on a sighting
 	const int ps_shift = BOTLIB_PersBits() && BOTLIB_AIM_IsSpray(self->client->weapon) ? BOTLIB_PersFirstShift(self) : 0;
-	if (level.framenum < a->react_done_frame + ps_shift - (fi_early > 0.f ? (int)(bot_fire_react->value * (0.5f + fi_sa) * HZ + 0.5f) : 0) -
-		(BOTLIB_CloneBits() & 2048 ? BOTLIB_CloneJumpReact(self) : 0))
+	const int react_at = a->react_done_frame + ps_shift - (fi_early > 0.f ? (int)(bot_fire_react->value * (0.5f + fi_sa) * HZ + 0.5f) : 0) -
+		(BOTLIB_CloneBits() & 2048 ? BOTLIB_CloneJumpReact(self) : 0);
+	DLOG(BOTLIB_DLogCond(self, "reaction", level.framenum >= react_at, true, fmaxf((react_at - level.framenum) * FRAMETIME, 0.f), 0.f));
+	if (level.framenum < react_at)
 	{
 		aim_stat_react++;
 		return false;
@@ -4013,6 +4020,7 @@ static qboolean BOTLIB_AIM_CanFireInner(edict_t* self)
 	if ((self->client->weaponstate == WEAPON_FIRING) && (self->client->weapon == FindItem(M4_NAME)))
 	{
 		float tol = 9.f + 6.f * BOTLIB_AIM_Skill01(self->bot.skill.aim);
+		DLOG(BOTLIB_DLogCond(self, "recoil", fabsf(self->client->kick_angles[PITCH]) <= tol, true, fabsf(self->client->kick_angles[PITCH]), tol));
 		if (fabsf(self->client->kick_angles[PITCH]) > tol)
 		{
 			a->fire_why = "recoil";
@@ -4026,7 +4034,10 @@ static qboolean BOTLIB_AIM_CanFireInner(edict_t* self)
 	// real target is plausibly under it.
 	a->fire_why = "no-cmd";
 	if (!a->cmd_valid)
+	{
+		DLOG(BOTLIB_DLogCond(self, "aim", false, false, 0.f, 0.f));
 		return false;
+	}
 	float settle_yaw = fabsf(BOTLIB_AIM_AngleDiff(a->cmd_yaw, self->s.angles[YAW]));
 	float cur_pitch = anglemod(self->client->v_angle[PITCH]);
 	if (cur_pitch >= 180.f) cur_pitch -= 360.f;
@@ -4046,7 +4057,8 @@ static qboolean BOTLIB_AIM_CanFireInner(edict_t* self)
 			settle_tol = fmaxf(fmaxf(settle_tol, 4.5f), 0.6f * RAD2DEG(atan2f(16.f, near_dist)));
 		if ((BOTLIB_WeapBitsOf(self) & 4) && wpn == FindItemByNum(SNIPER_NUM))
 			settle_tol = fmaxf(BOTLIB_WeapRifleTol(self, near_dist), 0.2f) * (firing ? 1.5f : 1.f);	// bot_weap 4: units, not degrees
-		DLOG(BOTLIB_DLogSettle(self, settle_yaw, settle_pitch, settle_tol));
+		DLOG(BOTLIB_DLogSettle(self, settle_yaw, settle_pitch, settle_tol);
+			BOTLIB_DLogCond(self, "settle", settle_yaw <= settle_tol && settle_pitch <= settle_tol, true, fmaxf(settle_yaw, settle_pitch), settle_tol));
 		if (settle_yaw > settle_tol || settle_pitch > settle_tol)
 		{
 			aim_stat_settle++;
@@ -4124,6 +4136,7 @@ static qboolean BOTLIB_AIM_CanFireInner(edict_t* self)
 	a->dbg_off = off;
 	a->dbg_hw = half_width;
 	BOTLIB_UpRangeConeStat(self, half_width, off > half_width, to);
+	DLOG(BOTLIB_DLogCond(self, "off-cone", off <= half_width, true, off, half_width));
 	if (off > half_width) { aim_stat_cone++; a->fire_why = "off-cone"; return false; }
 
 	// The target point itself must not be behind cover (rock, frosted glass,
@@ -4132,6 +4145,7 @@ static qboolean BOTLIB_AIM_CanFireInner(edict_t* self)
 	if (a->last_target_valid)
 	{
 		trace_t tr = gi.trace(eyes, NULL, NULL, a->last_target, self, MASK_SHOT);
+		DLOG(BOTLIB_DLogCond(self, "clear", !(tr.fraction < 1.0f && tr.ent != self->enemy && !(tr.ent && tr.ent->client)), false, 0.f, 0.f));
 		if (tr.fraction < 1.0f && tr.ent != self->enemy && !(tr.ent && tr.ent->client))
 		{
 			aim_stat_blocked++;

@@ -1106,6 +1106,9 @@ static qboolean BOTLIB_ReloadAllowed(edict_t* self)
 				(unseen > 1.2f && (level.framenum - a->last_hit_frame) * FRAMETIME > 1.5f));
 		// bot_pers 16: the quiet top-up's limit scaled by the player's own rounds left at a top-up against their band's
 		const float ps_sh = spray && BOTLIB_PersBits() ? BOTLIB_PersTopUpShare(self, w == FindItem(M4_NAME) ? 0 : 1, 0.3f) : -1.f;
+		DLOG(BOTLIB_DLogRule(self, "reload", "quiet", quiet);
+			BOTLIB_DLogRule(self, "reload", "calm", unseen);
+			BOTLIB_DLogRule(self, "reload", "under", spray ? (int)(max * (ps_sh > 0.f ? ps_sh : 0.3f)) : w == FindItem(M3_NAME) || w == FindItem(HC_NAME) ? max : max * 0.5f));
 		if (!quiet) allow = false;
 		else if (spray) allow = rounds < (int)(max * (ps_sh > 0.f ? ps_sh : 0.3f));
 		else if (w == FindItem(M3_NAME) || w == FindItem(HC_NAME)) allow = rounds < max;

@@ -212,8 +212,10 @@ void BOTLIB_FstopIntent(edict_t *self, struct bot_intent_s *i)
 	if (now >= s->wait)
 	{
 		n_elig++;
-		if (random() >= fs_stop[p] * fs_pistol(self) * ((bits & FS_RANGE) ? fs_range(self) : 1.f))
+		const float u = random(), chance = fs_stop[p] * fs_pistol(self) * ((bits & FS_RANGE) ? fs_range(self) : 1.f);
+		if (u >= chance)
 			return;
+		DLOG(BOTLIB_DLogRule(self, "fight-stop", "p", chance); BOTLIB_DLogRule(self, "fight-stop", "roll", u));
 		s->wait = now + HZ;
 	}
 	if (BOTLIB_MoverLegRunning(self))

@@ -276,11 +276,15 @@ static int edge_move(const bot_intent_input_t *in, bot_director_t *st, bot_inten
 	return 1;
 }
 
+const char *bot_rule_stop;		// bot_tele_why: which stop BOTLIB_DirectorRule began this call
+float bot_rule_owed[2];		// ... the standing still it owed and from how much it stops
+
 void BOTLIB_DirectorRule(const bot_intent_input_t *in, bot_director_t *st, bot_intent_t *out)
 {
 	memset(out, 0, sizeof(*out));
 	out->target_node = INVALID;
 	out->speed = INTENT_RUN;
+	bot_rule_stop = NULL;
 
 	if (in->countdown && !st->was_countdown)
 	{
@@ -388,12 +392,21 @@ void BOTLIB_DirectorRule(const bot_intent_input_t *in, bot_director_t *st, bot_i
 		const qboolean arrive = in->has_path && in->goal_dist < ARRIVE_DIST;
 		const qboolean post = !in->never_seen && in->since_sight > 1.5f && in->since_sight < 6.f;
 		if (in->bandaging && !st->was_bandaging && !(in->fightmove & 4) && random() < 0.5f)
+		{
 			secs = 1.5f;
+			bot_rule_stop = "bandaging";
+		}
 		else if (st->stop_budget >= 1.f && st->still_credit > 0.f && ((arrive && random() < 0.5f) || (post && random() < 0.02f)))
+		{
 			secs = long_stop_seconds();
+			bot_rule_stop = arrive ? "at-the-goal" : "after-contact";
+		}
 		else if (st->still_credit >= st->still_thresh)
 		{
 			secs = 0.2f + 0.6f * random();
+			bot_rule_stop = "stands-too-little";
+			bot_rule_owed[0] = st->still_credit;
+			bot_rule_owed[1] = st->still_thresh;
 			st->still_thresh = 0.3f + 0.7f * random();
 		}
 		if (secs > 0.f)

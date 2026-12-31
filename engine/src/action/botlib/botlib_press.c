@@ -240,11 +240,16 @@ void BOTLIB_PressIntent(edict_t *self, struct bot_intent_s *i)
 			st_elig++;
 			if ((bits & PR_SAFE) && s->multi_frame && now - s->multi_frame < HZ)
 				st_multi++;
-			else if (random() < press_chance(self))
+			else
 			{
-				st_chase++;
-				s->chase_until = now + (int)(bot_press_t->value * HZ + 0.5f);
-				VectorCopy(s->enemy_pos, s->goal);
+				const float u = random(), chance = press_chance(self);
+				if (u < chance)
+				{
+					st_chase++;
+					s->chase_until = now + (int)(bot_press_t->value * HZ + 0.5f);
+					VectorCopy(s->enemy_pos, s->goal);
+					DLOG(BOTLIB_DLogRule(self, "press", "p", chance); BOTLIB_DLogRule(self, "press", "roll", u));
+				}
 			}
 		}
 	}

@@ -2914,16 +2914,17 @@ void BOTLIB_Healing(edict_t* self, usercmd_t* ucmd)
 			{
 				//Com_Printf("%s %s critical bandaging with health:%d\n", __func__, self->client->pers.netname, self->health);
 				Cmd_Bandage_f(self);
+				BOTLIB_DLogHealOk(self, "nearly-dead", true);
 				self->bot.bot_bandage_delay_time = 0; // Reset timer
 
 				if (self->client->bandaging) self->bot.radioBandaging = true; // If bandaging, flag the bot to radio this in
 			}
 			//else if ((self->bot.enemy_seen_time + self->bot.bot_bandage_delay_time) <= (level.framenum * HZ))
 			else if (self->bot.bot_bandage_delay_time < level.framenum && 
-				(closest_enemy > 1024 || BOTLIB_PersBandageClear(self) ||
+				(BOTLIB_DLogHealOk(self, "enemy-far", closest_enemy > 1024) || BOTLIB_DLogHealOk(self, "own-calm", BOTLIB_PersBandageClear(self)) ||
 				 // Leg damage slows you down -- bandage it right away unless the
 				 // enemy is actually on you (seen in the last few seconds)
-				 (self->client->leg_damage && (!self->bot.aim.engaged || (level.framenum - self->bot.aim.last_seen_frame) * FRAMETIME > 3.0f))) &&
+				 BOTLIB_DLogHealOk(self, "legs", self->client->leg_damage && (!self->bot.aim.engaged || (level.framenum - self->bot.aim.last_seen_frame) * FRAMETIME > 3.0f))) &&
 				(self->health < 100 || self->client->bleeding) && !BOTLIB_DLogHealCover(self, BOTLIB_CoverBandageHold(self))) // Bot can bandage
 			{
 				//Com_Printf("%s %s is bandaging with health:%d, bandage delay:%f\n", __func__, self->client->pers.netname, self->health, self->bot_bandage_delay_time);

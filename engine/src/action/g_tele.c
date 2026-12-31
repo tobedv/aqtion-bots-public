@@ -631,7 +631,7 @@ void TELE_Why(edict_t *self, int other, const char *topic, const char *val, int 
 	if (!tele.why_open)
 	{
 		tele.why_open = true;
-		tele_row("why", -1, -1, "", "log", "1|goal enemy hear shot move jump gun heal", 0, 0);
+		tele_row("why", -1, -1, "", "log", "1|goal enemy hear shot move jump gun heal link", 0, 0);
 	}
 	tele_row("why", slot, other, "", topic, val, held, self->health);
 }

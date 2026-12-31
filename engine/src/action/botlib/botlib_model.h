@@ -189,7 +189,8 @@ int BM_NextWeights(const bm_model_t *m, const bm_bot_t *b, const float *logits, 
 int BM_GoalWeights(const bm_model_t *m, const bm_bot_t *b, const float *logits, int head, const bm_zone_w_t *zw, short *zone, float *w);
 struct edict_s;
 void BOTLIB_DLogModel(struct edict_s *self, const bm_model_t *m, const bm_bot_t *b, const bm_row_t *r, const float *L, const bm_zone_w_t *zw, const bm_decision_t *d, int goal_zone,
-	int contact, int step);
+	int contact, int step, const float *own, float u, const float *F);
+void BOTLIB_DLogZoneRule(int rule, const bm_zone_w_t *zw);
 
 // bot_model_open: per spawn spot, the zones real human team-rounds held t s after ACTION (tools/humanmodel/openings.py writes the file)
 #define BM_OPEN_MAX_SPOTS 64

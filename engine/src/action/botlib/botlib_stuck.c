@@ -347,7 +347,12 @@ void BOTLIB_StuckWatchdog(edict_t *self)
 			trace_t t1 = gi.trace(up, self->mins, self->maxs, ahead, self, MASK_PLAYERSOLID); // where would we land?
 			trace_t t2 = gi.trace(up, self->mins, self->maxs, down, self, MASK_PLAYERSOLID);
 			if (!t1.startsolid && t2.fraction < 1.0f && t2.plane.normal[2] >= 0.7f)
+			{
 				b->bi.actionflags |= ACTION_JUMP;
+				DLOG(BOTLIB_DLogStuck(self, "push", "hop", pf * FRAMETIME));
+			}
+			else
+				DLOG(BOTLIB_DLogStuck(self, "push", "no-hop", pf * FRAMETIME));
 		}
 		else if (pf > side1 && pf <= side2)
 		{
@@ -360,6 +365,8 @@ void BOTLIB_StuckWatchdog(edict_t *self)
 			VectorNormalize(sdir);
 			if (BOTLIB_MoveSafe(self, sdir, 0.25f))
 				VectorCopy(sdir, b->bi.dir);
+			if (pf == side1 + 1)
+				DLOG(BOTLIB_DLogStuck(self, "push", "sidestep", pf * FRAMETIME));
 		}
 		if (pf == side2 + 1 && bot_debug->value > 1)
 			gi.dprintf("%s push-recovery failed, handing to stuck watchdog\n", self->client->pers.netname);
@@ -378,6 +385,7 @@ void BOTLIB_StuckWatchdog(edict_t *self)
 				b->aim.perch_frames = 0;
 				b->goal_node = INVALID; b->next_node = INVALID; b->node_list_count = 0; b->state = BOT_MOVE_STATE_NAV;
 				b->current_node = INVALID; // force a fresh nearest-node lookup
+				DLOG(BOTLIB_DLogStuck(self, "perched", "wiggle", 1.f));
 				if (bot_perchescape->value && BOTLIB_PerchEscape(self))
 					return;
 				float yaw = random() * 360.f;
@@ -520,7 +528,7 @@ void BOTLIB_StuckWatchdog(edict_t *self)
 	}
 
 	// Drop the current path and goal; Think_Gamemode will pick a new one
-	DLOG(BOTLIB_DLogGoalEnd(self, "stuck"));
+	DLOG(BOTLIB_DLogStuck(self, self->waterlevel >= 2 ? "water" : "no-ground-won", self->waterlevel >= 2 ? "swim-out" : "new-goal-and-wiggle", STUCK_SAMPLE_SECONDS); BOTLIB_DLogGoalEnd(self, "stuck"));
 	b->goal_node = INVALID;
 	b->next_node = INVALID;
 	b->node_list_count = 0;
@@ -1694,7 +1702,7 @@ static void link_block(edict_t *self, int seconds, const char *why)
 		gi.dprintf("%s %s link %d -> %d at [%.0f %.0f %.0f], avoiding it for %ds\n", self->client->pers.netname, why,
 			b->current_node, b->next_node, self->s.origin[0], self->s.origin[1], self->s.origin[2], seconds);
 
-	DLOG(BOTLIB_DLogGoalEnd(self, "blocked"); BOTLIB_DLogJump(self, "blocked", why, "secs", seconds, b->next_node >= 0 && b->next_node < numnodes ? nodes[b->next_node].origin : NULL));
+	DLOG(BOTLIB_DLogGoalEnd(self, "blocked"); BOTLIB_DLogBlocked(self, why, seconds));
 	a->prog_next = INVALID;
 	int goal = b->goal_node;
 	b->node_travel_time = 0;
@@ -2300,6 +2308,7 @@ void BOTLIB_NoteFall(edict_t *self, float delta, int damage)
 		return;
 	fall_t *f = &fall_st[self - g_edicts];
 	f->events++;
+	DLOG(BOTLIB_DLogFell(self, f->src, f->from, damage));
 	f->hp_lost += damage;
 	f->air_hurt = true;
 	int cn = self->bot.current_node < numnodes ? self->bot.current_node : -1, nn = self->bot.next_node < numnodes ? self->bot.next_node : -1;

@@ -1414,12 +1414,39 @@ extern bot_hl_snap_t hl_snap;
 
 // bot_tele_why (botlib_dlog.c): the decision log. Codes and words are static strings
 #define DLOG(...) do { if (bot_tele_why->value) { __VA_ARGS__; } } while (0)
+enum { WAY_LEN, WAY_LINK, WAY_FALL, WAY_HARD, WAY_LADDER, WAY_MATE, WAY_BUSY, WAY_AVOID, WAY_OTHER, WAY_PARTS };
+typedef struct
+{
+	int to, n, meet[3], mid[3];			// 0 = the way taken, 1 and 2 = side ways it beat
+	float cost[3], part[3][WAY_PARTS];
+	int n_no, no_from[3], no_to[3];		// links off the way the search refused or priced out
+	const char* no_why[3];
+} bot_way_t;
 void BOTLIB_DLogReset(void);
+void BOTLIB_DLogWay(edict_t* self, const bot_way_t* w);
+void BOTLIB_DLogRule(edict_t* self, const char* rule, const char* name, float v);
+void BOTLIB_DLogRuleWord(edict_t* self, const char* rule, const char* name, const char* word);
+void BOTLIB_DLogCond(edict_t* self, const char* name, qboolean ok, qboolean num, float v, float lim);
+void BOTLIB_DLogPick(edict_t* self, const char* by);
+void BOTLIB_DLogRay(edict_t* self, const edict_t* enemy, const char* ray, const vec3_t from, const trace_t* tr);
+void BOTLIB_DLogBlocked(edict_t* self, const char* why, int secs);
+void BOTLIB_DLogGapEnd(edict_t* self, const char* what, int from, int to, const vec3_t take, const vec3_t land, float v, float want, int tries, int secs10, int hp, qboolean shot);
+void BOTLIB_DLogSkip(edict_t* self, const char* by, int from, int to, float secs);
+void BOTLIB_DLogFell(edict_t* self, const char* src, const vec3_t from, int hp);
+void BOTLIB_DLogStuck(edict_t* self, const char* by, const char* did, float secs);
+qboolean BOTLIB_DLogHealOk(edict_t* self, const char* by, qboolean ok);	// passes ok through
+const char* BOTLIB_LinkName(int type);
+extern const char* bot_rule_stop;
+extern float bot_rule_owed[2];
+const char* BOTLIB_GapNo(void);
+const char* BOTLIB_PDropNo(void);
 void BOTLIB_DLogPlan(edict_t* self, const char* src);
 void BOTLIB_DLogGoal(edict_t* self, const char* src);
 void BOTLIB_DLogGoalEnd(edict_t* self, const char* why);
 void BOTLIB_DLogGoalNum(edict_t* self, qboolean plan, const char* name, float v);
-void BOTLIB_DLogDrawn(const edict_t* self, int which, int num, float w, const float* at, qboolean pick);
+void BOTLIB_DLogDrawn(const edict_t* self, int which, int num, float w, const float* at, qboolean pick, const char* parts);
+void BOTLIB_DLogDrawnRoll(const edict_t* self, int which, float u);
+void BOTLIB_DLogPart(char* parts, size_t size, const char* name, float v);
 void BOTLIB_DLogUseDrawn(edict_t* self, int which);
 void BOTLIB_DLogHunt(const edict_t* self, int slot, float age, const vec3_t at, float mates, float enemies);
 void BOTLIB_DLogLayer(edict_t* self, const char* layer);

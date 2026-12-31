@@ -1102,7 +1102,7 @@ static inline float rnd(bm_bot_t *b);
 #define GOAL5_COMMIT 50
 #define GOAL5_CONTACT_AFTER 30
 static int pl_zw_n0;
-static void goal5_step(slot_t *sl, bm_bot_t *b, const bm_row_t *r, const float *L, int frame, qboolean onset, const bm_zone_w_t *zw)
+static void goal5_step(slot_t *sl, bm_bot_t *b, const bm_row_t *r, const float *L, int frame, qboolean onset, const bm_zone_w_t *zw, const float *F)
 {
 	const qboolean arrived = sl->goal_zone >= 0 && sl->goal_zone != sl->goal_from && b->zone == sl->goal_zone;
 	if (sl->goal_round != b->round || frame >= sl->goal_until || arrived || onset)
@@ -1111,7 +1111,7 @@ static void goal5_step(slot_t *sl, bm_bot_t *b, const bm_row_t *r, const float *
 			(b->last_vis_frame < 0 || r->frame - b->last_vis_frame >= GOAL5_CONTACT_AFTER);
 		const float u = rnd(b);
 		sl->goal_zone = BM_SampleGoal(model, b, L, contact ? 1 : 0, u, zw);
-		DLOG(if (sl->goal_zone >= 0) BOTLIB_DLogModel(&g_edicts[sl - slots + 1], model, b, r, L, zw, &sl->d, sl->goal_zone, contact, false));
+		DLOG(if (sl->goal_zone >= 0) BOTLIB_DLogModel(&g_edicts[sl - slots + 1], model, b, r, L, zw, &sl->d, sl->goal_zone, contact, false, NULL, u, F));
 		if (zw && pl_zw_n0 >= 0)
 		{
 			bm_zone_w_t *ww = (bm_zone_w_t *)zw;
@@ -4903,7 +4903,7 @@ static int snp_draw(const edict_t *self, int avoid, const float *target, const s
 	}
 	if (target || wsum <= 0.f)
 	{
-		DLOG(BOTLIB_DLogDrawn(self, 1, -1, 0.f, NULL, false));
+		DLOG(BOTLIB_DLogDrawn(self, 1, -1, 0.f, NULL, false, NULL));
 		return best;
 	}
 	const float u = snz_rnd() * wsum;
@@ -4916,10 +4916,21 @@ static int snp_draw(const edict_t *self, int avoid, const float *target, const s
 			if (u < acc)
 				break;
 		}
-	DLOG(BOTLIB_DLogDrawn(self, 1, -1, 0.f, NULL, false);
+	DLOG(BOTLIB_DLogDrawn(self, 1, -1, 0.f, NULL, false, NULL);
 		for (int z = 0; z < model->Z && z < BM_SNZ_MAX_ZONES; z++)
 			if (wz[z] > 0.f)
-				BOTLIB_DLogDrawn(self, 1, z, wz[z], nodes[snz_node[z]].origin, z == best));
+			{
+				const float *c = nodes[snz_node[z]].origin;
+				const float near = dist2d(self->s.origin, c) / SNP_NEAR_D;
+				char parts[56] = "";
+				BOTLIB_DLogPart(parts, sizeof(parts), "people", snz_tab.share[z]);
+				BOTLIB_DLogPart(parts, sizeof(parts), "again", z == avoid ? 0.1f : 1.f);
+				BOTLIB_DLogPart(parts, sizeof(parts), "mate", snp_mate_near(self, c, SNP_MATE_R) ? SNP_MATE_W : 1.f);
+				BOTLIB_DLogPart(parts, sizeof(parts), "dist", 1.f / (1.f + near * near));
+				BOTLIB_DLogPart(parts, sizeof(parts), "own", post_place ? expf(BOTLIB_PlaceLogW(self, c[0], c[1], c[2], BOTLIB_PlaceSK())) : 1.f);
+				BOTLIB_DLogDrawn(self, 1, z, wz[z], c, z == best, parts);
+			}
+		BOTLIB_DLogDrawnRoll(self, 1, u / wsum));
 	if (post_place && best >= 0 && u0 > 0.)
 	{
 		botlib_place_stats_t *pst = BOTLIB_PlaceStats();
@@ -6707,9 +6718,12 @@ void BOTLIB_ModelDirect(edict_t *self, const bot_intent_input_t *in, bot_intent_
 				u[i] = rnd(b);
 			bm_zone_w_t zw_buf;
 			const bm_zone_w_t *zw_spread = bot_model_spread->value > 0.f ? spread_weights(self, &row, &zw_buf) : NULL;
+			DLOG(BOTLIB_DLogZoneRule(0, zw_spread));
 			const bm_zone_w_t *zw = persona_zone_weights(self, &row, &zw_buf, zw_spread);
+			DLOG(BOTLIB_DLogZoneRule(1, zw));
 			if (snpos_bits() & 1)
 				zw = snp_zone_weights(self, &row, &zw_buf, zw);
+			DLOG(BOTLIB_DLogZoneRule(2, zw));
 			// bot_place: the player's places weigh the zones (bit 1), the 1 s displacement (bit 2) and the hold (bit 4)
 			const int plb = BOTLIB_PlaceBits();
 			const qboolean place_on = plb > 0 && row.vis_n == 0 && BOTLIB_PlaceActs(self);
@@ -6717,6 +6731,7 @@ void BOTLIB_ModelDirect(edict_t *self, const bot_intent_input_t *in, bot_intent_
 			if (plb > 0 && self->bot.skill.persona)
 				pst->decisions++;
 			zw = place_zone_weights(self, &row, &zw_buf, zw);
+			DLOG(BOTLIB_DLogZoneRule(3, zw));
 			float dispw[BM_K_DISP];
 			double dxy[2 * BM_K_DISP];
 			const qboolean place_disp = place_on && (plb & 2);
@@ -6771,7 +6786,7 @@ void BOTLIB_ModelDirect(edict_t *self, const bot_intent_input_t *in, bot_intent_
 					sl->d.hold = 0;
 			}
 			else if (bot_model_goal5->value && model->head_k[BM_H_GOAL5])
-				goal5_step(sl, b, &row, L, frame, onset, zw);
+				goal5_step(sl, b, &row, L, frame, onset, zw, F);
 			vec3_t hunt_pos;
 			qboolean hunting = bot_model_hunt->value && hunt_target(self, sl, b, &row, hunt_pos);
 			if (hunting && (snpos_bits() & 4) && snz_ok && snp_sniper(self))
@@ -6920,7 +6935,7 @@ void BOTLIB_ModelDirect(edict_t *self, const bot_intent_input_t *in, bot_intent_
 					else if (own && (place_route || goal5))
 						BOTLIB_DLogUseDrawn(self, 0);
 					else if (own)
-						BOTLIB_DLogModel(self, model, b, &row, L, zw, &sl->d, -1, false, step);
+						BOTLIB_DLogModel(self, model, b, &row, L, zw, &sl->d, -1, false, step, place_disp ? dispw : NULL, step ? u[0] : u[3], F);
 					else if (laning)
 						BOTLIB_DLogGoalNum(self, true, "lane", (float)sl->lane_id), BOTLIB_DLogGoalNum(self, true, "wp", (float)sl->lane_wp);
 					else if (post_route)

@@ -1034,7 +1034,17 @@ static void intent_think(edict_t *self)
 	intent_gather(self, &in, tick);
 	const int edge_was = b->director.edge;
 	BOTLIB_DirectorRule(&in, &b->director, &b->intent);
-	DLOG(BOTLIB_DLogLayer(self, "rules"));
+	DLOG(BOTLIB_DLogLayer(self, "rules");
+		if (bot_rule_stop)
+		{
+			BOTLIB_DLogRuleWord(self, "rules", "rule", bot_rule_stop);
+			if (!strcmp(bot_rule_stop, "stands-too-little"))
+			{
+				BOTLIB_DLogRule(self, "rules", "owed", bot_rule_owed[0]);
+				BOTLIB_DLogRule(self, "rules", "from", bot_rule_owed[1]);
+			}
+			bot_rule_stop = NULL;
+		});
 	if (in.fightedge)
 		edge_count(b, &in, edge_was);
 	if (BOTLIB_ModelActive())

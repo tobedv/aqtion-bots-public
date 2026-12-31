@@ -580,6 +580,15 @@ static qboolean cv_start(edict_t *self, cv_state_t *s, int reason)
 	case CR_BANDAGE: s->st_bandage_go++; break;
 	}
 	cv_log(self, s, "go", dist);
+	DLOG(const char *const why[] = { "none", "show-long-enough", "reload", "losing", "bandage" };
+		BOTLIB_DLogRuleWord(self, "cover", "rule", why[reason]);
+		BOTLIB_DLogRule(self, "cover", "lines", s->line_n);
+		if (reason == CR_PEEK || reason == CR_BREAK)
+		{
+			BOTLIB_DLogRule(self, "cover", "shown", s->exp_start ? (now - s->exp_start) * FRAMETIME : 0.f);
+			BOTLIB_DLogRule(self, "cover", "after", reason == CR_PEEK ? s->leave_after : s->break_after);
+		}
+		BOTLIB_DLogRule(self, "cover", "way", dist));
 	return true;
 }
 

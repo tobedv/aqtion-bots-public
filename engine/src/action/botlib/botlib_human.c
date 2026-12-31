@@ -2218,6 +2218,11 @@ static const char *hum_link_names[NODE_ESP_TARGET + 1] = {
 	[NODE_TELEPORTER] = "teleporter",
 };
 
+const char *BOTLIB_LinkName(int type)
+{
+	return type >= 0 && type <= NODE_ESP_TARGET && hum_link_names[type] ? hum_link_names[type] : "other";
+}
+
 // Where a human stood in a cell: the player box dropped onto the floor at the
 // cell centre. False for cells with no floor inside them (mid-air, ladders).
 static qboolean hum_cell_floor(const hum_cell_t *c, vec3_t out)

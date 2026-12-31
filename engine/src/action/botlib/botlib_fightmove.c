@@ -169,6 +169,7 @@ static void fm_hit(edict_t *self, fm_state_t *s, int bits)
 			s->dodge_start = now + (int)((0.1f + 0.15f * random()) * HZ);
 			s->dodge_until = s->dodge_start + (int)((0.45f + 0.5f * random()) * HZ);
 			s->dodges++;
+			DLOG(BOTLIB_DLogRuleWord(self, "fightmove", "rule", "hit"); BOTLIB_DLogRule(self, "fightmove", "lost", drop); BOTLIB_DLogRule(self, "fightmove", "from", 6.f));
 			return;
 		}
 	s->dodges_blocked++;
