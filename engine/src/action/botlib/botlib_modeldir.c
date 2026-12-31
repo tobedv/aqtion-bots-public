@@ -4922,7 +4922,7 @@ static int snp_draw(const edict_t *self, int avoid, const float *target, const s
 			{
 				const float *c = nodes[snz_node[z]].origin;
 				const float near = dist2d(self->s.origin, c) / SNP_NEAR_D;
-				char parts[56] = "";
+				char parts[BOTLIB_DLOG_PARTS] = "";
 				BOTLIB_DLogPart(parts, sizeof(parts), "people", snz_tab.share[z]);
 				BOTLIB_DLogPart(parts, sizeof(parts), "again", z == avoid ? 0.1f : 1.f);
 				BOTLIB_DLogPart(parts, sizeof(parts), "mate", snp_mate_near(self, c, SNP_MATE_R) ? SNP_MATE_W : 1.f);

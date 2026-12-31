@@ -1363,7 +1363,7 @@ qboolean BOTLIB_SniperZoom(edict_t* self)
 		return true;
 
 	if (self->client->weapon == FindItem(SNIPER_NAME) && BOTLIB_HabZoomed(self))
-		return true;	// bot_hab 8: a deep zoom is kept as it is
+		return !((bot_zoomfire_b->value >= 0.f && self->client->resp.team == TEAM2 ? bot_zoomfire_b : bot_zoomfire)->value && self->client->resp.sniper_mode == SNIPER_4X);	// bot_hab 8: a deep zoom is kept as it is; bot_zoomfire: and may shoot
 	if (self->client->weapon == FindItem(SNIPER_NAME) && (self->client->resp.sniper_mode != SNIPER_2X || self->client->desired_fov != SNIPER_FOV2))
 	{
 		if (self->client->weaponstate != WEAPON_FIRING && self->client->weaponstate != WEAPON_BUSY && self->client->weaponstate != WEAPON_RELOADING

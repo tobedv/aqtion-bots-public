@@ -1446,6 +1446,7 @@ void BOTLIB_DLogGoalEnd(edict_t* self, const char* why);
 void BOTLIB_DLogGoalNum(edict_t* self, qboolean plan, const char* name, float v);
 void BOTLIB_DLogDrawn(const edict_t* self, int which, int num, float w, const float* at, qboolean pick, const char* parts);
 void BOTLIB_DLogDrawnRoll(const edict_t* self, int which, float u);
+#define BOTLIB_DLOG_PARTS 96	// every factor and fact of an option at its longest is about 81
 void BOTLIB_DLogPart(char* parts, size_t size, const char* name, float v);
 void BOTLIB_DLogUseDrawn(edict_t* self, int which);
 void BOTLIB_DLogHunt(const edict_t* self, int slot, float age, const vec3_t at, float mates, float enemies);

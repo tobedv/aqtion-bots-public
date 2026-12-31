@@ -24,7 +24,7 @@ typedef struct
 	float sum;
 	const char *scale;		// "p" = weights become shares of their sum, "" = as they are
 	float roll;				// the number the draw used, plus 1 (0 = none)
-	struct { char name[12], parts[56]; float w; vec3_t at; qboolean has, pick; } o[DL_OPTS];
+	struct { char name[12], parts[BOTLIB_DLOG_PARTS]; float w; vec3_t at; qboolean has, pick; } o[DL_OPTS];
 } dl_opts_t;
 
 typedef struct
@@ -519,7 +519,7 @@ void BOTLIB_DLogModel(edict_t *self, const bm_model_t *m, const bm_bot_t *b, con
 {
 	float w[BM_K_GOAL_MAX], raw[BM_K_GOAL_MAX], sum = 0.f;
 	short z[BM_K_GOAL_MAX];
-	char parts[56];
+	char parts[BOTLIB_DLOG_PARTS];
 	dl_opts_t *o = &dl_of(self)->plan.opts;
 	if (step)
 	{

@@ -619,6 +619,8 @@ extern cvar_t* bot_laddertop_maps;
 extern int laddertop_bits;
 void BOTLIB_LadderTopMap(void);
 extern cvar_t* bot_snreload;
+extern cvar_t* bot_zoomfire;
+extern cvar_t* bot_zoomfire_b;
 extern cvar_t* bot_dryfire;
 extern cvar_t* bot_lipguard;
 extern cvar_t* bot_lcaguard;

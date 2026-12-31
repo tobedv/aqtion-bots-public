@@ -816,6 +816,8 @@ void InitGame( void )
 	bot_topout = gi.cvar("bot_topout", "3", 0); // 3 = golden-5 (#284, #289). 0 = off (#122, #283)
 	bot_pistolswitch = gi.cvar("bot_pistolswitch", "1", 0); // 1 = golden-8 (#313, #318): reload unless the reload would clearly lose (#308). 0 = off (golden-7)
 	bot_snreload = gi.cvar("bot_snreload", "2", 0); // 2 = golden-10 (#323, #336): no SSG top-up near a fight (#309). 0 = off (golden-9); 3 = top-ups as people make them (maintenance.md): up to 4 rounds left, the quiet before it growing with the rounds left (1 s without an enemy in view for 1 round, 5 s for 4), out of the last enemy's line, not while leg-damaged or bleeding (the bandage comes first), and not again before the rifle has fired
+	bot_zoomfire = gi.cvar("bot_zoomfire", "0", 0); // 1 = a rifle scoped in at 4x may shoot, 0 = only at 2x
+	bot_zoomfire_b = gi.cvar("bot_zoomfire_b", "-1", 0); // team 2's, -1 = the same
 	bot_dryfire = gi.cvar("bot_dryfire", "0", 0); // 1 = no trigger pull on an empty magazine with mags left; reload at once out of a fight. 2 = log DRYFIRE lines only
 	bot_lipguard = gi.cvar("bot_lipguard", "11", 0); // 11 = golden-6 (#291, #301). 0 = off (#285, #286)
 	bot_lcadrop = gi.cvar("bot_lcadrop", "1", 0); // 1 = golden-12 (#338, #349): the fall guard in LCA / spawn shield checks the predicted landing time against the shield, at any shield length (#334). 0 = golden-11
