@@ -15,7 +15,7 @@
 // With the choice `threads`, and on a page that may have them, the game runs in threads of its own (threads.js), else
 // on the page's (here.js).
 
-import { DIED, FAULT, LEFT, NO_PICTURE, OLD, PICTURE, ofEngine, ofRelay, refusal } from './ended.js'
+import { DIED, FAULT, FULL_NOW, LEFT, NO_PICTURE, OLD, PICTURE, ofEngine, ofRelay, refusal } from './ended.js'
 import { createFiles } from './files.js'
 import { createHere } from './here.js'
 import { createInput } from './input.js'
@@ -34,6 +34,8 @@ const HOME = '/aq/action'
 const PEER = '192.0.2.1:27910'
 const STATE = { disconnected: 1, connected: 4, active: 7 }
 const ANSWER_MS = 12_000
+// longer than the relay keeps the place of a lost connection: up to 15 s to notice the loss, then 30 s
+const FULL_MS = 47_000
 const SAVE_MS = 2_000
 // a browser that has shown the first map this long will not die of it
 const SETTLED_MS = 15_000
@@ -450,6 +452,10 @@ function createGame(element, session, on) {
     if (!(await start())) return
     if (test.alone) return
     say('connecting')
+    await join()
+  }
+
+  async function join(again) {
     note('Connecting')
     let fresh
     try {
@@ -461,12 +467,16 @@ function createGame(element, session, on) {
     if (ended) return
     if (fresh.client !== session.client) return end(OLD)
     secrets.push(fresh.name, fresh.code, fresh.ticket)
-    if (threads) net = engine.createNet(line)
+    if (threads && !again) net = engine.createNet(line)
     try {
       await net.connect(fresh, test.transport, test.line)
     } catch (e) {
       console.error(e)
-      return end(ofRelay(e.final ?? 'unreachable'))
+      if (ended) return
+      if (e.final !== 'full' || again) return end(ofRelay(e.final ?? 'unreachable'))
+      note(FULL_NOW)
+      await new Promise((ok) => setTimeout(ok, FULL_MS))
+      if (!ended) return join(true)
     }
     if (ended) return net.close()
     note('')
@@ -492,11 +502,12 @@ function createGame(element, session, on) {
   const threadLoop = (mode) => ({ mode, stop() {}, packet() {}, press() {} })
 
   function takeStats() {
-    if (threads) {
-      engine.pictures(stats.drawn)
-      stats.ran(engine.worked())
-    }
-    return stats.take()
+    if (!threads) return stats.take()
+    engine.pictures(stats.drawn)
+    stats.ran(engine.worked())
+    // the pictures come here in bundles: too late to say which one the browser took
+    const { takenAgeMs, ...s } = stats.take()
+    return s
   }
 
   function showStats() {
@@ -504,7 +515,7 @@ function createGame(element, session, on) {
     const s = takeStats()
     ui.numbers.textContent =
       `${LOOP_NAMES[loop.mode]}${threads ? ', in threads' : ''}\n${s.fps} drawn/s, screen ${s.refresh}/s\n` +
-      `frame ${s.frameMs.median} ms, 99% ${s.frameMs.p99}\nmouse age ${s.inputAgeMs.mean} ms when drawn, ${s.takenAgeMs.mean} when taken\n` +
+      `frame ${s.frameMs.median} ms, 99% ${s.frameMs.p99}\nmouse age ${s.inputAgeMs.mean} ms when drawn${s.takenAgeMs ? `, ${s.takenAgeMs.mean} when taken` : ''}\n` +
       `${net.kind ?? 'no connection'}  in ${net.count.in} out ${net.count.out}  busy ${Math.round(s.busy * 100)}%`
   }
 

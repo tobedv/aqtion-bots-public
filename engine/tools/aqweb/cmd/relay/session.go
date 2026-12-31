@@ -66,7 +66,7 @@ var (
 )
 
 // enter lets a browser in: with a new ticket, or back with a resume token.
-func (h *hub) enter(q url.Values, real string) (*session, error) {
+func (h *hub) enter(q url.Values, real string) (_ *session, no error) {
 	if t := q.Get("r"); t != "" {
 		h.mu.Lock()
 		s := h.resume[t]
@@ -101,6 +101,15 @@ func (h *hub) enter(q url.Values, real string) (*session, error) {
 		h.m.refused.Add(1)
 		return nil, errTicket
 	}
+	// Nobody came in with it: the page's second way of connecting may show it
+	// again, and is told the reason instead of "ticket".
+	defer func() {
+		if no != nil {
+			h.mu.Lock()
+			delete(h.used, t.ID)
+			h.mu.Unlock()
+		}
+	}()
 	var l *line
 	if h.test {
 		l = parseLine(q, h.lineLost)

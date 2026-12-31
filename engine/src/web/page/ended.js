@@ -9,6 +9,10 @@ export const NO_PICTURE = say('picture', 'The browser could not show the game on
 export const DIED = say('died', 'Last time the browser stopped while the game was starting.')
 export const OLD = say('old', 'The site was updated while the game loaded. Reload the page and press Play again.')
 
+// the relay keeps the place of a lost connection for up to 45 s
+const OWN = 'It can be your own old connection: that place is free again within a minute.'
+export const FULL_NOW = `No place is free right now. ${OWN} Then this page tries again by itself.`
+
 const LOST = 'The connection to the game was lost. Press Play to start again.'
 const RELAY = {
   ticket: say('ticket', 'Your ticket for the game was not valid any more. Press Play for a new one.'),
@@ -16,7 +20,7 @@ const RELAY = {
   game: say('over', 'That game is not running any more.'),
   gone: say('over', 'The game server has stopped.'),
   restart: say('lost', 'The site is being updated. Your game goes on; press Play again in a minute.'),
-  full: say('full', 'All places for playing in the browser are taken right now.'),
+  full: say('full', `No place for playing in the browser is free right now. ${OWN}`),
   silent: say('lost', 'The game server does not answer. Press Play to try again.'),
   line: say('lost', LOST),
   unreachable: say('lost', 'The game could not be reached. Press Play to try again.'),
