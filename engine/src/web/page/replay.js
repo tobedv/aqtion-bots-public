@@ -148,6 +148,7 @@ export async function open(element, session, on = {}) {
     await files.open()
     signal.throwIfAborted()
     const packs = ['common', session.map]
+    if (files.has('items')) packs.push('items')
     files.watch([...packs, 'wasm'], (part) => !ended && on.progress?.(part))
     const hooks = {
       canvas, sound, video,

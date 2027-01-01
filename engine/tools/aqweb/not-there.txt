@@ -1,0 +1,132 @@
+# Names that a map, a model or the code asks for and that neither the game, its download server nor our copies have.
+# NAME, or NAME = what the browser client shows in its place; * is any text. packs.py fails on anything that is missing and not in here.
+# Ask the server in the map's own spelling (packs.py --fetch) before a name goes on this list.
+
+# aqnitrop: its sky; a night over desert hills stands in for it
+env/desertniteft = env/night1ft
+env/desertnitert = env/night1rt
+env/desertnitebk = env/night1bk
+env/desertnitelf = env/night1lf
+env/desertniteup = env/night1up
+env/desertnitedn = env/night1dn
+
+# rooftops: sounds, left out
+sound/nrg/elevator.wav
+sound/nrg/scream3.wav
+sound/nrg/wind.wav
+
+# rantasauna: a texture on no face; urban: world\amb8.wav, of which the game makes this name
+textures/trim_band_blk
+sound/world/mb8.wav
+
+# skins that models name; the game sets another one, or the desktop lacks them too
+skinpage.pcx
+players/tris/gibs.tga
+players\actionmale\mk23.pcx
+players/marine/weapon.pcx
+players/male/csw.pcx
+models/weapons/g_shotg2/skin.pcx
+models/weapons/grapple/*skin.pcx
+models/objects/r_explode/skin?.pcx
+models/objects/gibs/*/skin.pcx
+models/objects/gibs/head2/player.pcx
+
+# a player's own sounds: they are in the folder of the player's model
+sound/death1.wav
+sound/death2.wav
+sound/death3.wav
+sound/death4.wav
+sound/fall1.wav
+sound/fall2.wav
+sound/gurp1.wav
+sound/gurp2.wav
+sound/pain100_1.wav
+sound/pain100_2.wav
+sound/pain25_1.wav
+sound/pain25_2.wav
+sound/pain50_1.wav
+sound/pain50_2.wav
+sound/pain75_1.wav
+sound/pain75_2.wav
+
+# of Quake II, still named in the code
+misc/flare.tga
+models/items/armor/effect/tris.md2
+models/items/c_head/skin.pcx
+models/items/c_head/tris.md2
+models/items/healing/large/tris.md2
+models/items/healing/stimpack/tris.md2
+models/items/mega_h/tris.md2
+models/items/shell/tris.md2
+models/monsters/parasite/segment/tris.md2
+models/objects/banner/tris.md2
+models/objects/black/tris.md2
+models/objects/bomb/tris.md2
+models/objects/dmspot/tris.md2
+models/objects/explode/tris.md2
+models/objects/grenades/tris.md2
+models/objects/satellite/tris.md2
+models/proj/beam/tris.md2
+models/proj/lightning/tris.md2
+models/ships/bigviper/tris.md2
+models/ships/strogg1/tris.md2
+models/ships/viper/tris.md2
+models/weapons/grapple/hook/tris.md2
+models/weapons/grapple/tris.md2
+players/female/athena.pcx
+sound/barbq/badidea.wav
+sound/barbq/bbq01.wav
+sound/barbq/bbq02.wav
+sound/barbq/scream.wav
+sound/barbq/scream2.wav
+sound/barbq/scream3.wav
+sound/boss3/bs3idle1.wav
+sound/boss3/xfire.wav
+sound/chick/chkatck2.wav
+sound/doors/hydro1.wav
+sound/floater/fltatck1.wav
+sound/flyer/flyatck3.wav
+sound/guncmdr/gcdratck2.wav
+sound/guncmdr/gcdratck3.wav
+sound/gunner/gunatck2.wav
+sound/gunner/gunatck3.wav
+sound/hover/hovatck1.wav
+sound/infantry/infatck1.wav
+sound/items/airout.wav
+sound/items/damage2.wav
+sound/items/damage3.wav
+sound/items/l_health.wav
+sound/items/m_health.wav
+sound/items/n_health.wav
+sound/items/protect2.wav
+sound/items/s_health.wav
+sound/makron/bfg_fire.wav
+sound/makron/blaster.wav
+sound/makron/laf4.wav
+sound/medic/medatck1.wav
+sound/misc/bigtele.wav
+sound/misc/fhit3.wav
+sound/misc/keytry.wav
+sound/misc/keyuse.wav
+sound/misc/lasfly.wav
+sound/misc/w_pkup.wav
+sound/soldier/solatck1.wav
+sound/soldier/solatck2.wav
+sound/soldier/solatck3.wav
+sound/tank/rocket.wav
+sound/tank/tnkatck1.wav
+sound/tank/tnkatck3.wav
+sound/tng/ref_whistle.wav
+sound/weapons/disint2.wav
+sound/weapons/disrupthit.wav
+sound/weapons/hgrenb1a.wav
+sound/weapons/hgrenb2a.wav
+sound/weapons/hgrenc1b.wav
+sound/weapons/laser2.wav
+sound/weapons/lashit.wav
+sound/weapons/railgf1a.wav
+sound/weapons/rippfire.wav
+sound/weapons/tesla.wav
+sound/world/spark5.wav
+sound/world/spark6.wav
+sprites/s_bfg2.sp2

@@ -4202,6 +4202,8 @@ void ClientThink(edict_t * ent, usercmd_t * ucmd)
 		client->ps.pmove.pm_type = PM_FREEZE;
 		return;
 	}
+	if (practice_on)
+		PRACTICE_Hold(ent, ucmd);
 	pm_passent = ent;
 	// FROM 3.20 -FB
 	if (client->chase_mode) {

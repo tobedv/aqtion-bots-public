@@ -117,7 +117,7 @@ COMMIT=$commit SOURCE=${source//\{commit\}/${commit:0:12}} LICENCES=$licences JS
   const threads = { ...engine(THREADS_JS, THREADS_WASM), worklet: RING, net: NET }
   const replay = engine(REPLAY_JS, REPLAY_WASM)
   const files = JSON.stringify({ ...engine(JS, WASM), worklet: SOUND, sounds: table, packs, threads, replay })
-  const other = /^(common|voices|more|aq2pro|fine|sky-.*)$/
+  const other = /^(common|items|voices|more|aq2pro|fine|sky-.*)$/
   await Bun.write(`${WEB}/release.json`, JSON.stringify({
     engine: COMMIT.slice(0, 12), client: CLIENT, replay: REPLAY, files: await put("files", files), ...(LOOKS && { looks: LOOKS }),
     sounds: table,

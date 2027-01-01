@@ -351,6 +351,7 @@ function createGame(element, session, on) {
     sky = setting(config, 'cl_sky') || 'default'
     threads = threads && !!files.threads
     const packs = ['common', session.map]
+    if (files.has('items')) packs.push('items')
     if (addOn) packs.push('aq2pro')
     if (addOn && files.has(`sky-${sky}`)) packs.push(`sky-${sky}`)
     files.watch([...packs, 'wasm'], (part, bytes) => !ended && on.progress?.(part, bytes), threads ? files.threads : undefined)
@@ -541,7 +542,8 @@ function createGame(element, session, on) {
       entered = true
       // while the click still counts
       if (choices.screen === 'full') screen.enter()
-      if (ready) begin()
+      // the page draws once first and can say that the game starts: without threads the engine holds it up
+      if (ready) requestAnimationFrame(() => setTimeout(() => ended || begin()))
     },
     leave: stop,
     // for the test page

@@ -218,9 +218,9 @@
    "sha256": "8576df4059c49b607329d160d49bb2f20c38c86b5baa0ae2868301554101ea13"
   },
   "aqnitrop": {
-   "file": "aqnitrop-e637cff92d77.pkz",
-   "size": 3568151,
-   "sha256": "e637cff92d77500bd2d8a813118bc61db8e2c979c9c4b655a2392478dec0c6e4"
+   "file": "aqnitrop-87a282c7443c.pkz",
+   "size": 3724211,
+   "sha256": "87a282c7443cec3c8f10e2f8abb327500756044f3e53c38b6548ac534c33f9c8"
   },
   "backyard": {
    "file": "backyard-9fa602e70a7a.pkz",
@@ -403,14 +403,19 @@
    "sha256": "ea39d47f87861726cc521c062162814ad31972f14ebaf53693320d960937f41f"
   },
   "hydro": {
-   "file": "hydro-d28b7cc6e74f.pkz",
-   "size": 15406009,
-   "sha256": "d28b7cc6e74fdc13847e562076e94c6303ac7eaf9606d1059b78d14d23b95c45"
+   "file": "hydro-6f955cad23c5.pkz",
+   "size": 15409499,
+   "sha256": "6f955cad23c591f6edd0835a1f3841e8801c405efa386a536fffb0e2e62de75b"
   },
   "industrial": {
    "file": "industrial-ddfa8901b226.pkz",
    "size": 18290585,
    "sha256": "ddfa8901b2261d9c5e5fe3672fdcdbf534767bf1f80a36f54e13f40003264ead"
+  },
+  "items": {
+   "file": "items-551fa980b797.pkz",
+   "size": 2155120,
+   "sha256": "551fa980b79708eb78aa7f7b56a2c8036b6e5e67d06fee4234dd5bbb65109d0c"
   },
   "jungle1": {
    "file": "jungle1-8003f42e0c9d.pkz",
@@ -428,9 +433,9 @@
    "sha256": "ae192054331692270c1c1ba0e47a8d6e9161a02c69e03ce6cb71b5e42a445b08"
   },
   "kingslanding": {
-   "file": "kingslanding-735fe13a951d.pkz",
-   "size": 28896161,
-   "sha256": "735fe13a951d3b7a4cfc3ee5f01f73d92f66c679a52989dad8aa005898de0efc"
+   "file": "kingslanding-cfd137b6768f.pkz",
+   "size": 28957415,
+   "sha256": "cfd137b6768f022315eba381b317d6147c0548ca61f43e4611c6ed09e1a00665"
   },
   "mesto": {
    "file": "mesto-c5d0c4f64aa5.pkz",
@@ -453,9 +458,9 @@
    "sha256": "2ca8a39ae226b13d52fbe50900f788072a8c45744434055e8ce56d1a02cf294c"
   },
   "neocity": {
-   "file": "neocity-fbef527c69fc.pkz",
-   "size": 9480156,
-   "sha256": "fbef527c69fcd4e3267f5fefe889fda83c1525db6556a784449e8a9c0c638828"
+   "file": "neocity-ecb7548ac40a.pkz",
+   "size": 9508396,
+   "sha256": "ecb7548ac40aece2c1fc2265747a1f4ec4880a572260076c7d86d6f86b5e09f6"
   },
   "newrok": {
    "file": "newrok-f3d09165df40.pkz",
@@ -468,14 +473,14 @@
    "sha256": "961311a649f87e2dc4e348619195a79b13b629be8c5d9466fb77cefc599617cc"
   },
   "other": {
-   "file": "other-a9e3b8ce9121.pkz",
-   "size": 10514581,
-   "sha256": "a9e3b8ce91217cf28ef8194ff0ed973f4d1f094b18ba50a6ef37fb108da54b65"
+   "file": "other-9b629713547c.pkz",
+   "size": 10565407,
+   "sha256": "9b629713547c830a4f6b270778268dcea5596d1e5e382ce1ebb51af1991f63a6"
   },
   "oyea": {
-   "file": "oyea-29e8d0678e0d.pkz",
-   "size": 15861361,
-   "sha256": "29e8d0678e0de28f75d03141493197c7ac21d47bb0f9147389869524de1ee478"
+   "file": "oyea-518bed0e60df.pkz",
+   "size": 15866365,
+   "sha256": "518bed0e60dfbd63d1e23d7e5d9689637d9c2bcaa5584465e88240932b5b5272"
   },
   "plaza": {
    "file": "plaza-ec3c3ed3db12.pkz",
@@ -528,9 +533,9 @@
    "sha256": "9ed3342b261b31176d6bb8b3f4f268ffcdeef6bcced93985f2ada19e4842e548"
   },
   "sector7": {
-   "file": "sector7-6414cd287d07.pkz",
-   "size": 17188559,
-   "sha256": "6414cd287d07de4ce25d2f6a0ba2c97d92affba5afba2c4811b896d2953d9ae5"
+   "file": "sector7-7340a04e231f.pkz",
+   "size": 17347742,
+   "sha256": "7340a04e231f19a54a4929b8dad8143ed02695e7b9403436e5bee8c3030396d6"
   },
   "serebryanka": {
    "file": "serebryanka-3093b4b824fc.pkz",
@@ -643,9 +648,9 @@
    "sha256": "715c37a5c66f7224845f885342e0d3e0073ac975529f1bc53bf278f34771d1a0"
   },
   "templeofdoom": {
-   "file": "templeofdoom-865d10dc5a5c.pkz",
-   "size": 34116514,
-   "sha256": "865d10dc5a5c868d256c6d07af05458c86da4e05667bbcef61636a6233865c15"
+   "file": "templeofdoom-74962a67934f.pkz",
+   "size": 34662264,
+   "sha256": "74962a67934f7371ebd8fb2cd772c38b1d5a1f897566da9e8f10a623c6238502"
   },
   "terminal": {
    "file": "terminal-9fda9908c951.pkz",

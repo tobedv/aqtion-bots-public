@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Builds the browser client's packs from a full copy of the game: common, voices, more, aq2pro, fine, one a sky, one a map.
+"""Builds the browser client's packs from a full copy of the game: common, items, voices, more, aq2pro, fine, one a sky, one a map.
 
-usage: python3 -I packs.py --game AQTION_DIR [--base PAK0_DIR] [--more DIR] --src REPO --out DIR --list packs.json [--only NAME,..] MAP...
+usage: python3 -I packs.py --game AQTION_DIR [--base PAK0_DIR] [--more DIR [--fetch URL]] --src REPO --out DIR --list packs.json [--only NAME,..] MAP...
 
 --game  the installed game (read only)       --base  a folder with pak0 taken apart, if pak0 is not in the game
 --more  files a joining client would fetch   --list  written: name, size and checksum of every pack; it belongs in git
-Prints what each map asks for and nobody has."""
-import argparse, collections, glob, hashlib, io, json, os, re, struct, wave, zipfile
+--fetch the game's download server: what is not in DIR is asked for there, in the map's own spelling, and kept in DIR
+Fails, and writes no list, when something asked for is neither found nor in not-there.txt."""
+import argparse, fnmatch, glob, hashlib, io, json, os, re, struct, sys, time, urllib.error, urllib.parse, urllib.request, wave, zipfile
 
 PICTURES = (".png", ".jpg", ".tga")     # r_texture_formats of our build
 SIDES = ("rt", "bk", "lf", "ft", "up", "dn")
@@ -35,7 +36,7 @@ class Source:
 
 
 ap = argparse.ArgumentParser()
-for o in ("game", "base", "more", "src", "out", "list", "only"):
+for o in ("game", "base", "more", "src", "out", "list", "only", "fetch"):
     ap.add_argument("--" + o)
 ap.add_argument("maps", nargs="+")
 A = ap.parse_args()
@@ -55,8 +56,74 @@ had = json.load(open(A.list)) if only and os.path.exists(A.list) else {}
 packs, sounds = had.get("packs", {}), had.get("sounds", {})
 
 
+# what nobody has: NAME, or NAME = what stands in for it; * is any text
+ABSENT = {}
+for line in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "not-there.txt")):
+    if line.split("#")[0].strip():
+        k, _, v = line.split("#")[0].partition("=")
+        ABSENT[k.strip()] = v.strip()
+missing = {}
+# the code names these, but no mode we serve shows or plays them
+UNUSED = ["sound/weapons/grapple/*", "sound/world/hum1.wav", "sound/player/u_breath?.wav", "models/items/healing/medium/skin.*"]
+
+
+def unused(name):
+    return any(fnmatch.fnmatchcase(name.lower(), k) for k in UNUSED)
+
+
+def lacks(who, name):
+    """Notes what was asked for and not found, unless the list has it."""
+    if not any(fnmatch.fnmatchcase(name.lower(), k) for k in ABSENT):
+        missing.setdefault(who, set()).add(name)
+
+
+def fetch(*names):
+    """Asks the download server as a joining client does: it tells capitals apart, and a bare + is a space to it."""
+    if not A.fetch:
+        return None
+    for name in names:
+        if name.startswith("/") or ".." in name:
+            continue
+        url = A.fetch.rstrip("/") + "/" + urllib.parse.quote(name)
+        try:
+            data = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "q2pro"}), timeout=15).read()
+        except urllib.error.HTTPError as e:
+            if e.code not in (403, 404):
+                raise
+            continue
+        finally:
+            time.sleep(0.1)
+        k = name.lower()
+        p = os.path.join(A.more, k)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as h:
+            h.write(data)
+        print("   fetched %s, %d bytes" % (name, len(data)))
+        more = next(s for s in sources if s not in base)
+        more.files[k] = p
+        return more, k
+    return None
+
+
+def pictures(data):
+    """The pictures a model or a sprite names. Its first bytes say what it is; the game has new models under old names."""
+    text = lambda at, n: data[at:at + n].split(b"\0")[0].decode("latin1")
+    at = lambda o: struct.unpack_from("<i", data, o)[0]
+    if data[:4] == b"IDP2":
+        return [text(at(44) + 64 * i, 64) for i in range(at(20))]
+    if data[:4] == b"IDS2":
+        return [text(12 + 80 * i + 16, 64) for i in range(at(8))]
+    if data[:4] == b"IDP3":
+        out, mesh = [], at(100)
+        for _ in range(at(84)):
+            out += [text(mesh + at(mesh + 92) + 68 * i, 64) for i in range(at(mesh + 76))]
+            mesh += at(mesh + 104)
+        return out
+    return []
+
+
 def find(name, among=None):
-    k = name.lower().replace("\\", "/")
+    k = re.sub("/+", "/", name.lower().replace("\\", "/"))
     return next(((s, k) for s in among or sources if k in s.files), None)
 
 
@@ -65,6 +132,8 @@ def picture(name, among=None):
 
 
 class Pack(dict):
+    beside = None       # where the pictures of the newer models and of sprites go, if not in here
+
     def add(self, ref, name=None):
         """One file. A model brings its skins, and a small old picture the large one that is shown instead."""
         if not ref:
@@ -77,12 +146,10 @@ class Pack(dict):
         stem, ext = os.path.splitext(k)
         if ext in (".pcx", ".wal"):
             self.add(picture(stem))
-        if ext == ".md2" and data[:4] == b"IDP2":
-            n, at = struct.unpack_from("<i", data, 20)[0], struct.unpack_from("<i", data, 44)[0]
-            for i in range(n if 0 < n <= 32 else 0):
-                skin = data[at + 64 * i:at + 64 * i + 64].split(b"\0")[0].decode("latin1")
-                if skin:
-                    self.add(find(skin) or picture(os.path.splitext(skin)[0]))
+        to = self if self.beside is None or data[:4] == b"IDP2" else self.beside
+        for skin in filter(None, pictures(data)):
+            if not unused(skin) and not to.add(find(skin) or picture(os.path.splitext(skin)[0])):
+                lacks(k, skin)
         return True
 
     def write(self, name):
@@ -136,7 +203,10 @@ def named():
     for d in ("action", "client", "refresh", "shared"):
         for f in glob.glob("%s/src/%s/**/*.[ch]" % (A.src, d), recursive=True):
             for n in re.findall(r'"([\w\-/.%]+\.(?:wav|md2|sp2|pcx))"', open(f, encoding="latin1").read()):
-                out.add(n if n.startswith(("models/", "sprites/", "pics/", "players/")) else "sound/" + n)
+                if n.startswith(("models/", "sprites/", "pics/", "players/")):
+                    out.add(n)
+                elif n.endswith(".wav"):
+                    out.add("sound/" + n)
     # %i and %s stand for what comes there
     every = {k for s in base for k in s.files}
     for n in [n for n in out if "%" in n]:
@@ -170,7 +240,9 @@ def loudness(data):
 
 
 def common():
-    start, later, last = Pack(), Pack(), Pack()
+    # what came after the first release is in a small pack of its own: nobody has to fetch the large one again for it
+    start, later, last, items = Pack(), Pack(), Pack(), Pack()
+    start.beside = items
     want = named()
     for s in base:
         for k in s.files:
@@ -185,8 +257,15 @@ def common():
             elif "/" not in k and k.endswith((".cfg", ".menu")):
                 want.add(k)
     for n in sorted(want):
-        ref = find(n, base) or (find(n) if n.startswith("models/") else None)
+        if unused(n):
+            continue
+        ref = find(n, base) or find(n)
         if not ref:
+            if not picture(os.path.splitext(n)[0]):
+                lacks("the code", n)
+            continue
+        if ref[0] not in base and not n.startswith("models/"):
+            items.add(ref)
             continue
         # the same picture as jpg, at a seventh of the size
         if n == "pics/conback.png" and find("pics/conback.jpg", base):
@@ -199,6 +278,7 @@ def common():
     # the word for those who turn the add-on on while they play
     start["pro.cfg"] = b'echo ""\necho "AQ2PRO is on from your next game."\necho ""\n'
     start.write("common")
+    items.write("items")
     # a player's own sound may stand in for one of these, but no louder
     sounds.clear()
     sounds.update((k, loudness(start[k])) for k in sorted(start) if k.startswith("sound/") and k.endswith(".wav"))
@@ -208,6 +288,7 @@ def common():
 
 def add_on():
     pro, fine = Pack(), Pack()
+    pro.beside = Pack()     # its sprites name the game's own pictures, which are in items
     for k in addon.files:
         if k.startswith("aq2pro/models/"):
             fine.add((addon, k))
@@ -242,9 +323,8 @@ def add_on():
 def one_map(name):
     ref = find("maps/%s.bsp" % name)
     if not ref:
-        print("%-14s NO MAP FILE" % name)
-        return name, ["the map itself"]
-    p, miss = Pack(), []
+        return lacks(name, "maps/%s.bsp" % name)
+    p = Pack()
     p.add(ref)
     bsp = p[ref[1]]
     lump = lambda i: bsp[struct.unpack_from("<I", bsp, 8 + 8 * i)[0]:][:struct.unpack_from("<I", bsp, 12 + 8 * i)[0]]
@@ -252,14 +332,16 @@ def one_map(name):
     seen = set()
     for i in range(len(info) // 76):
         flags = struct.unpack_from("<I", info, 76 * i + 32)[0]
-        t = info[76 * i + 40:76 * i + 72].split(b"\0")[0].decode("latin1").lower()
+        t = info[76 * i + 40:76 * i + 72].split(b"\0")[0].decode("latin1")
         if not t or t in seen:
             continue
         got = [p.add(r) for r in (find("textures/%s.wal" % t), picture("textures/" + t), picture("textures/%s_glow" % t))]
-        if any(got[:2]):
-            seen.add(t)
-        elif not flags & 0x84:          # not drawn, or sky
-            miss.append("textures/" + t)
+        if not any(got[:2]):
+            if flags & 0x84:            # not drawn, or sky
+                continue
+            if not p.add(fetch("textures/%s.wal" % t, "textures/%s.jpg" % t)):
+                lacks(name, "textures/" + t)
+        seen.add(t)
     m = re.search(r'"sky"\s+"([^"]+)"', ents)
     sky = m.group(1) if m else "unit1_"
     for x in SIDES:
@@ -270,33 +352,37 @@ def one_map(name):
             if r:
                 p.add(r, r[1][7:])
                 continue
+        k = "env/" + sky + x
+        r = r or fetch(*(k + e for e in (".jpg", ".tga", ".png", ".pcx")))
         if not p.add(r):
-            miss.append(k)
+            lacks(name, k)
+            other = ABSENT.get(k.lower())
+            if other:
+                r = picture(other) or find(other + ".pcx")
+                p.add(r, k.lower() + os.path.splitext(r[1])[1])
     for q in set(re.findall(r'"noise\w*"\s+"([^"]+)"', ents)):
         q = "sound/" + (q if q.lower().endswith(".wav") else q + ".wav")
-        if not p.add(find(q)):
-            miss.append(q)
+        if not p.add(find(q) or fetch(re.sub("/+", "/", q))):
+            lacks(name, q)
     for q in set(re.findall(r'"model\d*"\s+"([^"*][^"]+)"', ents)):
-        if not p.add(find(q)):
-            miss.append(q)
+        if not p.add(find(q) or fetch(q)):
+            lacks(name, q)
     for extra in ("maps/%s.ent", "maps/%s.loc", "locs/%s.loc"):
         p.add(find(extra % name))
     p.write(name)
-    return name, sorted(set(miss))
 
 
-missing = {}
-if not only or only & {"common", "voices", "more"}:
+if not only or only & {"common", "items", "voices", "more"}:
     common()
 if not only or any(n in ("aq2pro", "fine") or n.startswith("sky-") for n in only):
     add_on()
 for m in A.maps:
     if not only or m in only:
-        name, miss = one_map(m)
-        if miss:
-            missing[name] = miss
+        one_map(m)
+for who, names in sorted(missing.items()):
+    print("%s: not found and not in not-there.txt: %s" % (who, " ".join(sorted(names))))
+if missing:
+    sys.exit(1)
 with open(A.list, "w") as h:
     text = json.dumps({"sounds": sounds, "packs": dict(sorted(packs.items()))}, indent=1)
     h.write(re.sub(r"\[\s+([\d.]+),\s+([\d.]+)\s+\]", r"[\1, \2]", text) + "\n")
-for name, miss in missing.items():
-    print("%s misses %d: %s" % (name, len(miss), " ".join(miss)))

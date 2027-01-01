@@ -3632,6 +3632,8 @@ typedef struct {
 extern int practice_on;
 qboolean PRACTICE_MayJoin(edict_t *ent, int team);
 qboolean PRACTICE_Frame(void);
+qboolean PRACTICE_Text(edict_t *ent);
+void PRACTICE_Hold(edict_t *ent, usercmd_t *ucmd);
 qboolean PRACTICE_Loadout(edict_t *ent);
 void PRACTICE_Death(edict_t *self, edict_t *attacker);
 void PRACTICE_Skill(edict_t *bot);

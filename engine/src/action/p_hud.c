@@ -759,6 +759,8 @@ void G_SetStats (edict_t * ent)
 		ent->client->ps.stats[STAT_LAYOUTS] |= 1;
 	if (ent->client->showinventory && ent->health > 0)
 		ent->client->ps.stats[STAT_LAYOUTS] |= 2;
+	if (practice_on && PRACTICE_Text(ent))
+		ent->client->ps.stats[STAT_LAYOUTS] |= 1;
 
 	if (level.intermission_framenum) {
 		ent->client->ps.stats[STAT_SNIPER_ICON] = 0;
