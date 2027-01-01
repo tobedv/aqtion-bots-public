@@ -16,10 +16,14 @@ import (
 type Ticket struct {
 	Game    string `json:"g"`
 	Address string `json:"a,omitempty"` // of the game server; the relay has its own word on which it takes
+	Kind    string `json:"k,omitempty"` // "" for a game beside the relay, Far for one on another machine
 	Person  string `json:"p,omitempty"` // whose places are counted together
 	ID      string `json:"i"`
 	Expires int64  `json:"e"`
 }
+
+// Far is the kind for a game server that the site runs on another machine.
+const Far = "r"
 
 var (
 	ErrBad     = errors.New("bad ticket")

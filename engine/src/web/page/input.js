@@ -22,11 +22,16 @@ const WHEEL = { down: 210, up: 211, right: 212, left: 213 }
 // The same hand has to turn the player as far as in the game on a computer, which takes the mouse's own counts on Windows
 // and Linux, and the system's movement on a Mac.
 export const unadjustedMovement = !/^Mac/.test(navigator.platform)
+// nobody presses Escape this soon after the mouse is caught: then it was the browser
+const BROWSER_MS = 500
 const EV = { key: 0, mouse: 1, size: 2, active: 3 }
 
 // `post(type, a, b, time)` puts an event into the engine's queue
-export function createInput(canvas, post, { signal, onGesture, onClick, onMouse, onPress, onMove }) {
-  let wanted = false
+export function createInput(canvas, post, { signal, hasEscape = () => false, onGesture, onClick, onMouse, onPress, onMove }) {
+  let wanted = false // by the engine
+  let holding = false // from the click that starts the game until the engine wants it
+  let asking = false
+  let caught = 0
   let x = 0
   let y = 0
   let newest = 0
@@ -34,14 +39,19 @@ export function createInput(canvas, post, { signal, onGesture, onClick, onMouse,
   const held = new Set()
   const locked = () => document.pointerLockElement === canvas
 
+  // One request at a time: at a second one Chrome takes the mouse away again.
   async function lock() {
+    if (asking || locked()) return
+    asking = true
     try {
       await canvas.requestPointerLock({ unadjustedMovement })
     } catch (e) {
       // no raw input here (older browsers), or no fresh click: try once more plainly
       if (e.name === 'NotSupportedError') await canvas.requestPointerLock()?.catch?.(() => {})
-      onMouse()
     }
+    asking = false
+    if (!wanted && !holding && locked()) document.exitPointerLock()
+    onMouse()
   }
 
   function key(code, down, time) {
@@ -100,9 +110,13 @@ export function createInput(canvas, post, { signal, onGesture, onClick, onMouse,
   }, { signal })
   document.addEventListener('pointerlockchange', () => {
     onMouse()
+    const now = performance.now()
+    if (locked()) {
+      caught = now
+      return
+    }
     // The browser takes Escape for itself while it holds the mouse. The player meant the menu.
-    if (!locked() && wanted && document.hasFocus()) {
-      const now = performance.now()
+    if (wanted && !asking && !hasEscape() && now - caught > BROWSER_MS && document.hasFocus()) {
       key(KEYS.Escape, true, now)
       key(KEYS.Escape, false, now)
     }
@@ -119,19 +133,28 @@ export function createInput(canvas, post, { signal, onGesture, onClick, onMouse,
   return {
     active,
     locked,
-    wanted: () => wanted,
+    // the mouse is free and a click would catch it
+    missing: () => wanted && !asking && !locked(),
+    // At the click that starts the game, and before full screen, which uses the click up. The map comes seconds later:
+    // by then the browser would want another click.
+    hold() {
+      holding = true
+      lock()
+    },
     free() {
-      wanted = false
+      wanted = holding = false
       if (locked()) document.exitPointerLock()
     },
     resize: (w, h) => post(EV.size, w, h, performance.now()),
     grab(on) {
       wanted = on
-      if (on && !locked() && (navigator.userActivation?.isActive || document.fullscreenElement)) {
+      if (on) holding = false
+      // without a click this works where the page itself had let go of the mouse
+      if (on && !locked()) {
         lock()
-        onClick()
+        if (navigator.userActivation?.isActive) onClick()
       }
-      if (!on && locked()) document.exitPointerLock()
+      if (!on && !holding && locked()) document.exitPointerLock()
       onMouse()
     },
     motion() {

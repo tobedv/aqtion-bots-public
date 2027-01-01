@@ -13,6 +13,7 @@ export function createScreen(root, { onChange, onChosen, signal }) {
   const isFull = () => document.fullscreenElement === root
   let lostByEscape = false
   let leaving = false
+  let escape = false
 
   async function enter() {
     if (!can || isFull()) return
@@ -21,6 +22,7 @@ export function createScreen(root, { onChange, onChosen, signal }) {
       await root.requestFullscreen({ navigationUI: 'hide' })
       // also the keys that would close the tab under a running player
       await navigator.keyboard?.lock?.(['Escape', 'Tab', 'KeyW', 'AltLeft'])
+      escape = keepsEscape && isFull()
     } catch {
       // no fresh click, or not allowed here: the game goes on in the window
     }
@@ -36,6 +38,7 @@ export function createScreen(root, { onChange, onChosen, signal }) {
     if (!isFull()) {
       lostByEscape = !leaving && !keepsEscape
       navigator.keyboard?.unlock?.()
+      escape = false
     }
     leaving = false
     onChange(isFull())
@@ -44,6 +47,8 @@ export function createScreen(root, { onChange, onChosen, signal }) {
   return {
     can,
     isFull,
+    // Escape comes as a key like any other
+    hasEscape: () => escape,
     enter,
     leave,
     toggle() {

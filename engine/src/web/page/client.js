@@ -30,6 +30,8 @@ import { canThread, createThreads } from './threads.js'
 import { createVideo } from './video.js'
 
 const HOME = '/aq/action'
+// how long it says that it did not get the direct way
+const ROUND_MS = 10_000
 // WEB_PEER in inc/system/web.h: the engine wants an address, the relay knows the real one
 const PEER = '192.0.2.1:27910'
 const STATE = { disconnected: 1, connected: 4, active: 7 }
@@ -70,7 +72,7 @@ const STYLE = `
 .aq canvas { display: block; width: 100%; height: 100%; outline: none }
 .aq [hidden] { display: none !important }
 .aq-bar { position: absolute; right: .75rem; bottom: 5.5rem; display: flex; align-items: center; gap: 1rem }
-.aq-bar span { font-weight: 600; text-shadow: 0 1px 3px #000 }
+.aq-hint { position: absolute; left: 50%; top: 74%; transform: translate(-50%, -50%); background: #191c1fe6; padding: .6rem 1.4rem; border-radius: 4px; font-size: 20px; font-weight: 600; pointer-events: none }
 .aq-bar button { font: inherit; font-weight: 600; padding: .5rem 1.4rem; border: 0; border-radius: 4px; background: #d8dcdf; color: #101214; cursor: pointer }
 .aq-bar button:focus-visible { outline: 2px solid #fff; outline-offset: 2px }
 .aq-note { position: absolute; left: 50%; bottom: 12vh; transform: translateX(-50%); background: #191c1fe6; padding: .5rem 1rem; border-radius: 4px; pointer-events: none }
@@ -81,10 +83,11 @@ function build(element) {
   const root = document.createElement('div')
   root.className = 'aq'
   root.innerHTML = `<style>${STYLE}</style><canvas tabindex="0"></canvas><pre class="aq-stats" hidden></pre>
-<div class="aq-bar" hidden><span></span><button type="button" title="${KEY_NAME}"></button></div><div class="aq-note" role="status" hidden></div>`
+<div class="aq-hint" hidden>Click to play</div>
+<div class="aq-bar" hidden><button type="button" title="${KEY_NAME}"></button></div><div class="aq-note" role="status" hidden></div>`
   element.replaceChildren(root)
-  const [, canvas, numbers, bar, note] = root.children
-  return { root, canvas, numbers, bar, note, hint: bar.children[0], button: bar.children[1] }
+  const [, canvas, numbers, hint, bar, note] = root.children
+  return { root, canvas, numbers, hint, bar, note, button: bar.children[0] }
 }
 
 // Every way out of a game ends in end(result): quit, disconnect, a kick, a
@@ -123,6 +126,7 @@ function createGame(element, session, on) {
   const sound = () => engine?.sound ?? pageSound
   const input = createInput(canvas, post, {
     signal,
+    hasEscape: () => screen.hasEscape(),
     onGesture: () => sound().wake(),
     onClick: () => screen.clicked(),
     onMouse: showBar,
@@ -260,11 +264,10 @@ function createGame(element, session, on) {
   }
 
   function showBar() {
-    const free = !input.locked()
-    ui.bar.hidden = ended || !alive || !free
+    ui.bar.hidden = ended || !alive || input.locked()
+    ui.hint.hidden = ended || !alive || !input.missing()
     ui.button.hidden = !screen.can
     ui.button.textContent = screen.isFull() ? 'Window' : 'Full screen'
-    ui.hint.textContent = free && input.wanted() ? 'Click to play' : ''
   }
 
   // before the engine starts: it finds the pack by itself
@@ -467,7 +470,7 @@ function createGame(element, session, on) {
     }
     if (ended) return
     if (fresh.client !== session.client) return end(OLD)
-    secrets.push(fresh.name, fresh.code, fresh.ticket)
+    secrets.push(fresh.name, fresh.code, fresh.ticket, ...(fresh.around ? [fresh.around.ticket] : []))
     if (threads && !again) net = engine.createNet(line)
     try {
       await net.connect(fresh, test.transport, test.line)
@@ -480,7 +483,9 @@ function createGame(element, session, on) {
       if (!ended) return join(true)
     }
     if (ended) return net.close()
-    note('')
+    const round = fresh.around && !fresh.relay.ws && net.kind === 'WebSocket' ? fresh.around.text : ''
+    note(round)
+    if (round) setTimeout(() => ui.note.textContent === round && note(''), ROUND_MS)
     setName(fresh.name ?? session.name)
     if (/^[\w-]+$/.test(fresh.code ?? '')) command(`set aqtoken ${fresh.code} u`)
     command(`connect ${PEER}`)
@@ -541,6 +546,7 @@ function createGame(element, session, on) {
       if (entered || ended) return
       entered = true
       // while the click still counts
+      input.hold()
       if (choices.screen === 'full') screen.enter()
       // the page draws once first and can say that the game starts: without threads the engine holds it up
       if (ready) requestAnimationFrame(() => setTimeout(() => ended || begin()))

@@ -36,6 +36,10 @@ const SET = {
   scr_showpause: 0, sv_iplimit: 0, sv_novis: 1, ui_open: 0,
 }
 
+// What belongs to the eyes is there only while one looks through them: the scope and the crosshair (all that the engine
+// writes on the screen) and the gun. How wide one sees then is in replay.c.
+export const eyes = (within) => ({ cl_thirdperson: within ? 0 : 1, crosshair: within ? 1 : 0, scr_draw2d: within ? 2 : 0 })
+
 export async function open(element, session, on = {}) {
   const canvas = document.createElement('canvas')
   canvas.style.cssText = 'display:block;width:100%;height:100%'
@@ -212,8 +216,9 @@ export async function open(element, session, on = {}) {
   }
   let behind = false
   let flying = false
-  // from outside nobody's gun is in the picture
-  const outside = () => set('cl_thirdperson', behind || flying ? 1 : 0)
+  const look = () => {
+    for (const [name, value] of Object.entries(eyes(!behind && !flying))) set(name, value)
+  }
   const sets = {}
   function set(name, value) {
     if (sets[name] === value) return
@@ -239,14 +244,13 @@ export async function open(element, session, on = {}) {
     /** Through their eyes, or from behind them. */
     behind(on) {
       behind = on
-      outside()
+      look()
     },
     /** A place and angles (up is negative) to look from; null: where the followed player is. */
     fly(at) {
       touch(() => engine._Web_ReplayFly(at ? 1 : 0, ...(at ? [...at.eye, at.pitch, at.yaw] : [0, 0, 0, 0, 0])))
       flying = !!at
-      outside()
-      set('crosshair', at ? 0 : 1)
+      look()
     },
     /** Which slots show through walls, by team. */
     through(red, blue) {

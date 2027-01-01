@@ -207,20 +207,23 @@ EMSCRIPTEN_KEEPALIVE void Web_ReplayFollow(int slot)
             update_clients(mvd, mvd->framenum - 1);
 }
 
-// The page's own place to look from. It sets cl_thirdperson too, so that nobody's gun is in the picture.
+// From outside nobody's scope narrows the picture. In the page's own place to look from cl_thirdperson is set too, so
+// that nobody's gun is in the picture.
 void __wrap_CL_AddEntities(void)
 {
     __real_CL_AddEntities();
+    if (!flying && !cl_thirdperson->integer)
+        return;
+    cl.fov_x = 90;
+    cl.fov_y = V_CalcFov(cl.fov_x, 4, 3);
+    Vector4Clear(cl.refdef.screen_blend);
+    Vector4Clear(cl.refdef.damage_blend);
     if (!flying)
         return;
     VectorCopy(fly_origin, cl.refdef.vieworg);
     VectorCopy(fly_origin, listener_origin);
     VectorCopy(fly_angles, cl.refdef.viewangles);
     AngleVectors(cl.refdef.viewangles, cl.v_forward, cl.v_right, cl.v_up);
-    cl.fov_x = 90;
-    cl.fov_y = V_CalcFov(cl.fov_x, 4, 3);
-    Vector4Clear(cl.refdef.screen_blend);
-    Vector4Clear(cl.refdef.damage_blend);
 }
 
 // Without the arrows over the heads, for the page writes names there. And players once more in the colour of their team,

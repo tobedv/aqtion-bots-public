@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -27,6 +28,7 @@ type hub struct {
 	each    int       // sessions from one real address
 	max     int       // sessions in all
 	ports   [2]uint16 // of game servers on this machine a ticket may name
+	far     [2]uint16 // of the site's game servers on other machines
 	now     func() time.Time
 	behind  bool // a web server on this machine is in front and tells the real address
 	door    door
@@ -117,8 +119,8 @@ func (h *hub) enter(q url.Values, real string) (_ *session, no error) {
 		l = parseLine(q, h.lineLost)
 	}
 	addr, ok := h.games[t.Game]
-	if t.Address != "" {
-		addr, ok = t.Address, h.mayReach(t.Address)
+	if t.Address != "" || t.Kind != "" {
+		addr, ok = t.Address, h.mayReach(t.Address, t.Kind)
 	}
 	if !ok {
 		h.m.refused.Add(1)
@@ -127,9 +129,38 @@ func (h *hub) enter(q url.Values, real string) (_ *session, no error) {
 	return h.open(addr, t.Game, real, t.Person, l)
 }
 
-func (h *hub) mayReach(addr string) bool {
+// mayReach: a ticket names a game server beside the relay, or, when it says
+// so, one on another machine of the site's.
+func (h *hub) mayReach(addr, kind string) bool {
 	a, err := netip.ParseAddrPort(addr)
-	return err == nil && a.Addr() == netip.AddrFrom4([4]byte{127, 0, 0, 1}) && a.Port() >= h.ports[0] && a.Port() <= h.ports[1] && a.Port() > 0
+	if err != nil {
+		return false
+	}
+	ports, there := h.ports, a.Addr() == netip.AddrFrom4([4]byte{127, 0, 0, 1})
+	switch kind {
+	case "":
+	case ticket.Far:
+		// with -test that other machine is this one
+		ports, there = h.far, public(a.Addr()) || h.test && there
+	default:
+		return false
+	}
+	return there && a.Port() > 0 && a.Port() >= ports[0] && a.Port() <= ports[1]
+}
+
+// what IANA keeps for special purposes, and multicast and above
+var special = func() (all []netip.Prefix) {
+	for _, p := range strings.Fields(`0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12
+		192.0.0.0/24 192.0.2.0/24 192.31.196.0/24 192.52.193.0/24 192.88.99.0/24 192.168.0.0/16 192.175.48.0/24
+		198.18.0.0/15 198.51.100.0/24 203.0.113.0/24 224.0.0.0/3`) {
+		all = append(all, netip.MustParsePrefix(p))
+	}
+	return all
+}()
+
+// public is an IPv4 address of somebody's machine on the internet.
+func public(a netip.Addr) bool {
+	return a.Is4() && !slices.ContainsFunc(special, func(p netip.Prefix) bool { return p.Contains(a) })
 }
 
 // source gives each real address its own on this machine, so that the game
@@ -174,12 +205,18 @@ func (h *hub) open(addr, game, real, person string, l *line) (*session, error) {
 	s := &session{h: h, real: real, person: person, line: l, q: newQueue(), done: make(chan struct{}),
 		packets: bucket{rate: upPackets}, bytes: bucket{rate: upBytes}}
 	s.tally.game = game
-	if h.back != nil {
+	// another machine sees this one's address, whoever plays
+	here := to.IP.IsLoopback()
+	if h.back != nil && here {
 		if s.game, err = h.back.open(s, h.source(real).AddrPort().Addr(), to.AddrPort()); err != nil {
 			return nil, err
 		}
 	} else {
-		c, err := net.DialUDP("udp", h.source(real), to)
+		var from *net.UDPAddr
+		if here {
+			from = h.source(real)
+		}
+		c, err := net.DialUDP("udp", from, to)
 		if err != nil {
 			return nil, err
 		}

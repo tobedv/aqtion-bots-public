@@ -10,6 +10,11 @@ const BESIDE_MS = 1_200
 // the relay says a word on a WebSocket every 5 s, whatever the game does
 const QUIET_S = 12
 const LEAVE = new TextEncoder().encode('leave')
+// the relay keeps the place of a lost player, not of one who left
+const goodbye = (link) => {
+  link?.send(LEAVE)
+  setTimeout(() => link?.close(), 200)
+}
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
@@ -119,46 +124,56 @@ export function createNet({ onPacket, onState, onEnd }) {
   let link
   let resume
   let worked
-  let way
+  // the ways in, each to its relay; and the relay that has our place
+  let ways = []
+  let home
   let ended = false
   let generation = 0
 
   // One way in. The relay lets one link in for a ticket and tells it so with the token for coming back; one it turns
   // away opens as well, so only the token counts.
-  function enter(attempt, relay, query, mine) {
+  function enter({ open, relay, query }, mine) {
     const off = new AbortController()
+    let dropped = false
+    let link
     const came = new Promise((ok, no) => {
       let inside = false
-      const link = attempt(relay, query, {
+      link = open(relay, query, {
         packet(data) {
-          if (mine !== generation) return
+          if (mine !== generation || dropped) return
           count.in++
           count.inBytes += data.length
           onPacket(data)
         },
         control(msg) {
-          if (mine !== generation || !msg.resume) return
+          if (mine !== generation || dropped || !msg.resume) return
           resume = msg.resume
           inside = true
           link.then(ok)
         },
         // `final` is why the relay will not have us
         close(final) {
-          if (inside) lost(relay, mine, final)
+          if (dropped) return
+          if (inside) lost(mine, final)
           else no(Object.assign(new Error(`not let in: ${final ?? 'closed'}`), { final }))
         },
       }, off.signal)
       link.catch(no)
       setTimeout(() => no(new Error('no answer')), OPEN_MS)
     })
-    came.catch(() => off.abort())
-    return { came, off }
+    // one that comes too late may still get in at its relay: it says goodbye there
+    function drop() {
+      dropped = true
+      link.then(goodbye, () => {})
+      setTimeout(() => off.abort(), OPEN_MS)
+    }
+    came.catch(drop)
+    return { came, drop, relay }
   }
 
-  async function open(relay, query) {
+  async function open(waiting) {
     const mine = ++generation
-    const waiting = way === 'auto' ? [openWebTransport, openWebSocket] : [way === 'wt' ? openWebTransport : openWebSocket]
-    if (way === 'auto' && worked === 'WebSocket') waiting.reverse()
+    if (worked === 'WebSocket') waiting.reverse()
     const going = new Set()
     let timer
     const first = await new Promise((ok, no) => {
@@ -166,12 +181,12 @@ export function createNet({ onPacket, onState, onEnd }) {
       const next = () => {
         clearTimeout(timer)
         if (!waiting.length) return
-        const one = enter(waiting.shift(), relay, query, mine)
+        const one = enter(waiting.shift(), mine)
         going.add(one)
         timer = setTimeout(next, BESIDE_MS)
         one.came.then((l) => {
           going.delete(one)
-          ok(l)
+          ok([l, one.relay])
         }, (e) => {
           going.delete(one)
           // the second of two is only told that the ticket is used
@@ -184,20 +199,20 @@ export function createNet({ onPacket, onState, onEnd }) {
       next()
     }).finally(() => {
       clearTimeout(timer)
-      for (const one of going) one.off.abort()
+      for (const one of going) one.drop()
     })
-    link = first
+    ;[link, home] = first
     worked = link.kind
     if (ended) return leave()
     onState(link.kind)
   }
 
-  function lost(relay, mine, final) {
+  function lost(mine, final) {
     if (mine !== generation) return
     link = undefined
     if (ended) return
     if (final) return finish(final)
-    again(relay)
+    again()
   }
 
   function finish(reason) {
@@ -205,12 +220,12 @@ export function createNet({ onPacket, onState, onEnd }) {
     onEnd(reason)
   }
 
-  async function again(relay) {
+  async function again() {
     onState('resuming')
     const until = performance.now() + RESUME_MS
     for (let pause = 200; performance.now() < until && !ended; pause = Math.min(pause * 2, 3000)) {
       try {
-        await open(relay, new URLSearchParams({ r: resume }))
+        await open(ways.filter((w) => w.relay === home).map((w) => ({ ...w, query: new URLSearchParams({ r: resume }) })))
         count.resumed++
         return
       } catch (e) {
@@ -222,19 +237,26 @@ export function createNet({ onPacket, onState, onEnd }) {
   }
 
   function leave() {
-    // the relay keeps the place of a lost player, not of one who left
-    link?.send(LEAVE)
-    const old = link
-    setTimeout(() => old?.close(), 200)
+    goodbye(link)
   }
 
   return {
     count,
-    // `line` is a bad line played by the relay, for tests
-    async connect({ ticket, relay }, kind = 'auto', line) {
+    // `relay` has a WebTransport address, a WebSocket's or both. `around` is another relay's WebSocket with a ticket of
+    // its own, for a browser that does not get to the first. `line` is a bad line played by the relay, for tests
+    async connect({ ticket, relay, around }, kind = 'auto', line) {
       ended = false
-      way = kind === 'auto' && !relay.wt ? 'ws' : kind
-      await open(relay, `t=${encodeURIComponent(ticket)}${line ? '&' + line : ''}`)
+      const way = (name, relay, ticket) => ({
+        name, relay, open: name === 'wt' ? openWebTransport : openWebSocket,
+        query: `t=${encodeURIComponent(ticket)}${line ? '&' + line : ''}`,
+      })
+      ways = [
+        relay.wt && way('wt', relay, ticket),
+        relay.ws && way('ws', relay, ticket),
+        around && way('ws', around, around.ticket),
+      ].filter((w) => w && (kind === 'auto' || w.name === kind))
+      if (!ways.length) throw new Error('no way to the relay')
+      await open([...ways])
     },
     send(data) {
       if (!link?.send(data)) {

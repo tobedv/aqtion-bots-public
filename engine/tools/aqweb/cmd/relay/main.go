@@ -40,6 +40,7 @@ func main() {
 	public := flag.String("public", "", "host:port browsers use, if not -listen")
 	behind := flag.Bool("behind", false, "a web server on this machine is in front of -listen and says who asks (X-Forwarded-For)")
 	ports := flag.String("ports", "", "first-last port of the game servers on 127.0.0.1 that a ticket may name")
+	far := flag.String("far", "", "first-last port of the site's game servers on other machines, for tickets of that kind")
 	most := flag.Int("max", 200, "players at once")
 	origins := flag.String("origins", "http://127.0.0.1:29100", "pages that may use the relay, by comma")
 	keyFile := flag.String("key", "", "file with the key shared with the site")
@@ -64,9 +65,15 @@ func main() {
 	key = bytes.TrimSpace(key)
 	h := newHub(key, pairs(*games), strings.Split(*origins, ","))
 	h.test, h.each, h.max, h.behind = *test, *each, *most, *behind
-	if *ports != "" {
-		if n, err := fmt.Sscanf(*ports, "%d-%d", &h.ports[0], &h.ports[1]); n != 2 || err != nil {
-			log.Fatal("-ports wants first-last")
+	for _, r := range []struct {
+		said string
+		to   *[2]uint16
+	}{{*ports, &h.ports}, {*far, &h.far}} {
+		if r.said == "" {
+			continue
+		}
+		if n, err := fmt.Sscanf(r.said, "%d-%d", &r.to[0], &r.to[1]); n != 2 || err != nil {
+			log.Fatal("-ports and -far want first-last")
 		}
 	}
 	if *from != "" {
