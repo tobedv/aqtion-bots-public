@@ -24,6 +24,27 @@ static inline bool Portal_TokenValid(const char *s)
 	return n >= AQTOKEN_MIN;
 }
 
+// Hexadecimal digits as the bytes they stand for, at most size - 1 of them. False for anything else
+static inline bool Portal_Unhex(char *out, size_t size, const char *in)
+{
+	size_t n = 0;
+	for (; in[0] && in[1] && n + 1 < size; in += 2) {
+		int v = 0;
+		for (int i = 0; i < 2; i++) {
+			char c = in[i];
+			int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+			if (d < 0)
+				return false;
+			v = v << 4 | d;
+		}
+		if (!v)
+			return false;
+		out[n++] = (char)v;
+	}
+	out[n] = 0;
+	return n > 0 && !*in;
+}
+
 // bot_teamfill: bots to add (> 0) or remove (< 0) so a team with these humans and bots has n players;
 // never below 0 bots, so more than n humans just means no bots
 static inline int Portal_TeamfillDelta(int n, int humans, int bots)
@@ -96,6 +117,26 @@ static inline void Portal_Clean(char *out, size_t size, const char *in, bool esc
 		out[n++] = c == '"' ? '\'' : c;
 	}
 	out[n] = 0;
+}
+
+// Do two names read the same in the game? Case, colour and spaces do not tell people apart
+static inline bool Portal_SameName(const char *a, const char *b)
+{
+	char x[64], y[64];
+	const char *p = x, *q = y;
+
+	Portal_Clean(x, sizeof(x), a, false);
+	Portal_Clean(y, sizeof(y), b, false);
+	for (;; p++, q++) {
+		while (*p == ' ')
+			p++;
+		while (*q == ' ')
+			q++;
+		if ((*p >= 'A' && *p <= 'Z' ? *p + 32 : *p) != (*q >= 'A' && *q <= 'Z' ? *q + 32 : *q))
+			return false;
+		if (!*p)
+			return true;
+	}
 }
 
 // The words after "!report" in a chat text (as gi.args() has it, quotes around it or not), or NULL when it is something else

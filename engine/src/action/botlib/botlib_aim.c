@@ -232,7 +232,7 @@ static void BOTLIB_AIM_ViewPersona(edict_t* bot)
 		gi.dprintf("BOTLIB_AIM VIEWFILE %d personas from %s\n", view_persona_n, view_persona_path);
 	}
 	for (int i = 0; i < view_persona_n; i++)
-		if (!Q_stricmp(view_persona[i].name, bot->client->pers.netname))
+		if (!Q_stricmp(view_persona[i].name, practice_on ? PRACTICE_NameOf(bot) : bot->client->pers.netname))
 		{
 			a->vw_track_m = fminf(fmaxf(view_persona[i].track_m, 0.5f), 2.f);
 			a->vw_sup_m = fminf(fmaxf(view_persona[i].sup_m, 0.3f), 2.f);
@@ -3056,6 +3056,7 @@ static int sup_bursts, sup_frames, sup_stop_mate;
 // The scorecard's own first sight (bot_view 16 with bot_sight): any enemy in line of sight by the replay's rule (standing
 // eyes to eyes or chest, world and glass, all round), after 1 s+ without one; the 3-D offset to the nearest, by source
 static int gs_last[MAX_CLIENTS + 1], gs_n[VS_NUM], gs_l15[VS_NUM], gs_h[5];
+SEAT_STATE(gs_last, 0)
 static float gs_s[VS_NUM], gs_lag[VS_NUM], gs_goal[VS_NUM];
 
 static float BOTLIB_AIM_OffTo(edict_t* self, edict_t* e)
@@ -3260,11 +3261,13 @@ void BOTLIB_AIM_ViewStat(edict_t* self)
 //        time since the bot's own last sight. People (fightread.py, 18 maps): on 0.18, tracking 0.011 of no-sight time.
 #define WA_RING 64
 static struct { int frame[WA_RING], who[WA_RING]; float bear[WA_RING]; } wa_hist[MAX_CLIENTS + 1];
+SEAT_STATE(wa_hist, 0)
 static int wa_nols, wa_on[VS_NUM], wa_trk[VS_NUM], wa_nols_st[3], wa_trk_st[3], wa_on_st[3], wa_next;
 // bot_wallaim 128, PEEKDIAG: sight runs and the gaps between them (replay rule, any enemy), re-sights within 3 s. Each gap is
 // filed by what drove the bot when the run ended: the cover move (bot_cover's mode), else the dodge state. People's gaps
 // (fightread.py): mean 0.90 s, 45% of 0.5 s or less; V102 0.73 s, 57%.
 static struct { int run_start, gap_start, cmode, dodge; qboolean vis, had; } pk_st[MAX_CLIENTS + 1];
+SEAT_STATE(pk_st, 0)
 enum { PKD_NONE, PKD_CGO, PKD_CDWELL, PKD_CSHIFT, PKD_CRETREAT, PKD_STRAFE, PKD_BACK, PKD_FWD, PKD_HOLD, PKD_DCOVER, PKD_PEEK, PKD_REGAIN, PKD_APPR, PKD_NUM };
 static const char* const pkd_name[PKD_NUM] = { "none", "cover-go", "cover-dwell", "cover-shift", "cover-retreat", "strafe", "back", "fwd", "hold", "dodge-cover", "dodge-peek", "regain", "approach" };
 static int pk_n[PKD_NUM], pk_short[PKD_NUM], pk_runs, pk_runs_short;
@@ -3625,6 +3628,8 @@ static qboolean BOTLIB_AIM_FIClear(edict_t* self, const vec3_t eye)
 // where the standing hull does not fit, on a crouch node, or later than 1 s after the last shot (then it is not the fight's).
 // Runs last on the frame's input, before the command is built; the crouch while firing (and the persona's per burst) is kept.
 static int fc_keep_until[MAX_EDICTS], fc_was_firing[MAX_EDICTS], fc_stat[3];
+SEAT_STATE(fc_keep_until, 0)
+SEAT_STATE(fc_was_firing, 0)
 void BOTLIB_AIM_FireCrouchRelease(edict_t *self)
 {
 	if (!BOTLIB_FI(FI_STAND) || !self->client || !IS_ALIVE(self))

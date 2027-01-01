@@ -77,6 +77,7 @@ static int lm_pers[LM_MAXP + 1];
 static int lm_next, lm_c[16];	// counters: drawn, guards (see lm_stats), cone cuts, trace cuts, crouch drawn, stop drawn
 static double lm_cost;
 static struct { int frame, kind; float cap; } lm_kind[MAX_CLIENTS + 1];
+SEAT_STATE(lm_kind, 0)
 
 typedef struct
 {
@@ -91,6 +92,7 @@ typedef struct
 	int tframe;
 } lm_state_t;
 static lm_state_t lm_st[MAX_CLIENTS + 1];
+SEAT_STATE(lm_st, 0)
 
 void BOTLIB_LMLogits(const float F[LM_NF], int row, int scls, float ls[LM_NS], float lh[LM_NH], float ld[2]);
 static void lm_parity(void);
@@ -514,6 +516,7 @@ typedef struct
 	float xy[3][2];
 } preview_history_t;
 static preview_history_t preview_history[MAX_CLIENTS + 1];
+SEAT_STATE(preview_history, 0)
 
 static void preview_record(edict_t *self)
 {

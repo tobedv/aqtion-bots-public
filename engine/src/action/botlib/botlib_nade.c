@@ -46,6 +46,7 @@ static nade_throw_t nt[NADE_MAX];
 static int nt_n;
 static char nt_map[MAX_QPATH];
 static nade_bot_t nb[MAX_CLIENTS + 1];
+SEAT_STATE(nb, 0)
 static struct { unsigned long rounds, want, out, nofit, open, late, put, other, mate, near, wall, wait; } ns;
 static char ns_map[MAX_QPATH];
 

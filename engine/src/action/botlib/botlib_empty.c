@@ -37,6 +37,7 @@ static cvar_t *bot_empty, *bot_empty_b, *bot_empty_file, *bot_empty_err, *bot_em
 static empty_row_t er[EM_MAXP + 1];	// 0 = everybody
 static float eh[2][M4_LOW + 1][EM_BANDS][2];
 static empty_bot_t eb[MAX_CLIENTS + 1];
+SEAT_STATE(eb, 0)
 static char em_path[MAX_OSPATH];
 static qboolean em_read;
 static struct { unsigned long e[4], low[4], up, thrown, blind, back, dead; } es;

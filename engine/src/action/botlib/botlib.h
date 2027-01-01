@@ -469,6 +469,15 @@ typedef struct
 } bot_pick_count_t;
 extern bot_pick_count_t bot_pick_count;		// Work done by the goal pick in progress
 
+// What the bots' code keeps per seat outside bot_t. A seat that gets another player in the middle of a game (the gauntlet) is
+// wiped with BOTLIB_ClearSeat; `first`: the index of client 1 (0 = arrays by entity number)
+void BOTLIB_SeatState(void *at, size_t size, size_t each, int first);
+void BOTLIB_ClearSeat(const edict_t *self);
+#define SEAT_NAME2(l)	seat_state_##l
+#define SEAT_NAME(l)	SEAT_NAME2(l)
+#define SEAT_STATE(a, first) \
+	static void __attribute__((constructor)) SEAT_NAME(__LINE__)(void) { BOTLIB_SeatState(a, sizeof(a), sizeof((a)[0]), first); }
+
 typedef struct botlib_noises_s
 {
 	edict_t* owner[MAX_CLIENTS];	// The ent who made the noise

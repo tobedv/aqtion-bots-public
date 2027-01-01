@@ -14,6 +14,7 @@
 // 128 = log every frame of a run
 // 512 = roofs: the nav's own links over deadly holes are closed (only proven jumps cross them), and a last check of every command
 //   with Pmove: a step or an ordinary jump that ends in a hole is replaced by the nearest command that does not
+//   bot_gapj_drops 1: the planned drops of <bot_pdrop_dir> aren't closed
 // 256 = only where the bot's route goes over the link (with 4): no share is rolled, and only jumps with a line
 //   "stand <jump>": always from standing
 //   "cost <jump> <seconds> <share missed alive> <way back, u> <share dead, upper 95%>"
@@ -158,6 +159,7 @@ static gj_jump_t gj[GJ_MAX];
 static int gj_n;
 static char gj_map[MAX_QPATH];
 static gj_bot_t gj_bot[MAX_EDICTS];
+SEAT_STATE(gj_bot, 0)
 static float gj_own[GJ_MAX][GJ_MAXP + 1];	// 0 = not known, else the share + 1
 static gj_plan_t gj_won[GJ_MAX][2][GJ_WON];	// [from standing, from the move]
 #define GJ_SHUTS	32
@@ -167,6 +169,7 @@ static int gj_nshut;
 #define GJ_ALONG_S	0.8f
 #define GJ_ALONG	150.f	// u beyond the landing's middle, the time is for these
 static struct { int until, k; } gj_walk[MAX_EDICTS];
+SEAT_STATE(gj_walk, 0)
 static qboolean gj_keep;	// the file has a line "keep"
 static qboolean gj_rungs_word;	// the file has a line "rungs"
 static qboolean gj_timed;	// the file has a line "timed"
@@ -176,6 +179,7 @@ static qboolean gj_past_at[GJ_MAX];	// "past" with this jump's number
 static qboolean gj_hold_at[GJ_MAX];	// ... "hold" with this jump's number
 static int gj_held;
 static struct { int t0, k, deaths; vec3_t at; } gj_hs[MAX_CLIENTS + 1];	// bit 8: what a held bot does next
+SEAT_STATE(gj_hs, 0)
 static struct { qboolean ok, stand, ladder, twice, step, rim; float t, miss, back, dead, along; } gj_price[GJ_MAX];
 static struct { int at, health, enemy, landing, mate, place; } gj_no[GJ_MAX];	// links reached, and not taken because of
 static gj_sill_t gj_sill[GJ_MAX];
@@ -1154,6 +1158,7 @@ static float gj_hole(const vec3_t a, const vec3_t b)
 
 static int gj_close_holes(void)
 {
+	const qboolean drops = gi.cvar("bot_gapj_drops", "0", 0)->value > 0.f;	// people's planned drops over a hole stay (v222drop)
 	int closed = 0;
 	for (int i = 0; i < numnodes; i++)
 		for (int l = 0; nodes[i].inuse && l < nodes[i].num_links; l++)
@@ -1162,6 +1167,8 @@ static int gj_close_holes(void)
 			const int lt = nodes[i].links[l].targetNodeType;
 			if (lt == NODE_LADDER || lt == NODE_LADDER_UP || lt == NODE_LADDER_DOWN)
 				continue;	// the step off a ladder's top: no floor under it, and often the only way up
+			if (drops && BOTLIB_PDropLink(i, t) >= 0)
+				continue;
 			if (t == INVALID || t >= numnodes || VectorDistanceXY(nodes[i].origin, nodes[t].origin) <= 16.f || gj_hole(nodes[i].origin, nodes[t].origin) < 24.f)
 				continue;
 			if (gj_bits() & 8)
@@ -2006,6 +2013,7 @@ static qboolean gj_at_top(edict_t *self)
 }
 
 static struct { int frames, stops, steers, lost; } gj_g[MAX_EDICTS];
+SEAT_STATE(gj_g, 0)
 
 // bit 8: how a held bot got on, once it has
 static void gj_held_note(edict_t *self)

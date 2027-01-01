@@ -194,6 +194,106 @@ qboolean Portal_MatchExitFrame(void)
 	return true;
 }
 
+// sv holdname <join code> <name in hex>: from now on only who comes with that code carries the name. A player can have
+// several codes in one game, one for each time they joined.
+#define HELD_NAMES 128
+static struct {
+	char code[AQTOKEN_MAX + 1];
+	char name[sizeof(((gclient_t *)0)->pers.netname)];
+} held[HELD_NAMES];
+static int held_next;
+static const char *bot_coming; // the name of a bot that is joining just now
+
+// Is it somebody else's? A name is held for a code, or another player carries it. A bot's name is the bot's alone: a
+// player of that name with a code is told from it by the number, and the site knows them by the code.
+static qboolean Portal_NameTaken(edict_t *ent, const char *name, const char *code)
+{
+	qboolean taken = false;
+
+	if (bot_coming && Portal_SameName(bot_coming, name))
+		return true;
+	for (int i = 1; i <= game.maxclients; i++) {
+		edict_t *other = &g_edicts[i];
+		if (other->inuse && other->client && other->is_bot && Portal_SameName(other->client->pers.netname, name))
+			return true;
+	}
+	for (int i = 0; i < HELD_NAMES; i++) {
+		if (!held[i].code[0] || !Portal_SameName(held[i].name, name))
+			continue;
+		if (!Q_stricmp(held[i].code, code))
+			return false;
+		taken = true;
+	}
+	for (int i = 1; i <= game.maxclients && !taken; i++) {
+		edict_t *other = &g_edicts[i];
+		taken = other != ent && other->inuse && other->client && Portal_SameName(other->client->pers.netname, name);
+	}
+	return taken;
+}
+
+// Whoever carries this name and may not lets go of it
+static void Portal_FreeName(const char *name)
+{
+	for (int i = 1; i <= game.maxclients; i++) {
+		edict_t *ent = &g_edicts[i];
+		if (ent->inuse && ent->client && ent->client->pers.connected && !ent->is_bot &&
+			Portal_SameName(ent->client->pers.netname, name))
+			ClientUserinfoChanged(ent, ent->client->pers.userinfo);
+	}
+}
+
+// Gives a player who comes with somebody else's name a number behind it, in the userinfo itself: the engine reads the
+// name from there too. Only on the portal's servers, which are the ones with held names.
+void Portal_HoldName(edict_t *ent, char *userinfo)
+{
+	char name[sizeof(ent->client->pers.netname)], code[AQTOKEN_MAX + 1], other[sizeof(name)];
+	const char *tok;
+
+	if (!held[0].code[0])
+		return;
+	Q_strlcpy(name, Info_ValueForKey(userinfo, "name"), sizeof(name));
+	if (ent->is_bot) {
+		// before the log hears that the bot has connected: it goes by names
+		bot_coming = name;
+		Portal_FreeName(name);
+		bot_coming = NULL;
+		return;
+	}
+	tok = Info_ValueForKey(userinfo, "aqtoken");
+	Q_strlcpy(code, Portal_TokenValid(tok) ? tok : "", sizeof(code));
+	if (!name[0] || !Portal_NameTaken(ent, name, code))
+		return;
+	for (int n = 2; n < 100; n++) {
+		const char *end = va("(%d)", n);
+		Q_strlcpy(other, name, sizeof(other) - strlen(end));
+		Q_strlcat(other, end, sizeof(other));
+		if (!Portal_NameTaken(ent, other, code))
+			break;
+	}
+	Info_SetValueForKey(userinfo, "name", other);
+}
+
+static void Portal_HoldName_f(void)
+{
+	const char *code = gi.argv(2);
+	char name[sizeof(held[0].name)];
+	int i;
+
+	if (gi.argc() != 4 || !Portal_TokenValid(code) || !Portal_Unhex(name, sizeof(name), gi.argv(3))) {
+		gi.cprintf(NULL, PRINT_HIGH, "Usage: sv holdname <code> <name in hex>\n");
+		return;
+	}
+	for (i = 0; i < HELD_NAMES && Q_stricmp(held[i].code, code); i++)
+		;
+	if (i == HELD_NAMES) {
+		i = held_next;
+		held_next = (held_next + 1) % HELD_NAMES;
+	}
+	Q_strlcpy(held[i].code, code, sizeof(held[i].code));
+	Q_strlcpy(held[i].name, name, sizeof(held[i].name));
+	Portal_FreeName(name);
+}
+
 // A client's userinfo key aqtoken, 4-16 characters of [A-Za-z0-9], prints
 // AQTOKEN <clientnum> "<netname>" <token>
 // once each time it changes (connect included). Bots and invalid values print nothing.
@@ -623,6 +723,10 @@ qboolean Portal_SV_Cmds(void)
 	qboolean center = !Q_stricmp(cmd, "center");
 	char text[MAX_STRING_CHARS];
 
+	if (!Q_stricmp(cmd, "holdname")) {
+		Portal_HoldName_f();
+		return true;
+	}
 	if (!center && Q_stricmp(cmd, "msg"))
 		return false;
 	text[0] = 0;

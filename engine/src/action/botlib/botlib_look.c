@@ -84,6 +84,7 @@ static lk_x_t lx[LK_MAXP + 1][LK_NST];
 static lk_cnt_t lc[LK_MAXP + 1][LK_NST];
 static qboolean lc_used[LK_MAXP + 1];
 static lk_bot_t lb[MAX_CLIENTS + 1];
+SEAT_STATE(lb, 0)
 static int lk_next, lk_last;
 static cvar_t *bot_look, *bot_look_file, *bot_look_pp, *bot_look_ppback, *bot_look_ovb, *bot_look_ovbr, *bot_look_ovpp, *bot_look_pgain,
 	*bot_look_pbase, *bot_look_turn, *bot_look_corner, *bot_look_rbase, *bot_look_rk, *bot_look_ovst, *bot_look_ovstr, *bot_look_safe;
@@ -649,6 +650,7 @@ typedef struct
 	int owe;	// bot_fstep_nowait: splits owed for one-sample landings taken in two-sample mode
 } fs_bot_t;
 static fs_bot_t fsb[MAX_CLIENTS + 1];
+SEAT_STATE(fsb, 0)
 static int fs_stat[11], fs_next, fs_dbg[6];	// 7: split landings, 8: waits for a lag to split, 9: second steps, 10: owed
 	// + landings: chances, taken	// rests, landed at the step, landed on the trigger, timed out or broken, frames in the window
 

@@ -3657,6 +3657,7 @@ void ClientUserinfoChanged(edict_t *ent, char *userinfo)
 	if (!Info_Validate(userinfo)) {
 		strcpy(userinfo, "\\name\\badinfo\\skin\\male/grunt");
 	}
+	Portal_HoldName(ent, userinfo);
 	// set name
 	s = Info_ValueForKey(userinfo, "name");
 	Q_strncpyz(tnick, s, sizeof(tnick));
@@ -3834,6 +3835,9 @@ qboolean ClientConnect(edict_t * ent, char *userinfo)
 		Info_SetValueForKey(userinfo, "rejmsg", "Password required or incorrect.");
 		return false;
 	}
+
+	// before the line below that tells the log who connected
+	Portal_HoldName(ent, userinfo);
 
 	// they can connect
 	ent->client = game.clients + (ent - g_edicts - 1);

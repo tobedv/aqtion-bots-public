@@ -75,6 +75,7 @@ typedef struct
 	int rl_rank_dist;		// the held bearing's median distance
 } leth_bot_t;
 static leth_bot_t lb[MAX_CLIENTS + 1];
+SEAT_STATE(lb, 0)
 static int lc_item[6], lc_kept, lc_drawn, lc_z, lc_znovis, lc_rz, lc_rl_pick, lc_rl_keep, lc_rl_none, lc_rl_watch, lc_gun;
 
 static void lp_load(void)
@@ -604,6 +605,7 @@ void BOTLIB_LETH_RifleFollow(edict_t* self, float* yaw, float* pitch)
 
 // The sniper hold's watch: the same bearing, re-picked every 2-4 s unless zoomed. Sets look_at (eye to a point along it).
 static int rw_next[MAX_CLIENTS + 1];
+SEAT_STATE(rw_next, 0)
 qboolean BOTLIB_LETH_RifleWatch(edict_t* self, vec3_t look_at)
 {
 	if (!(BOTLIB_LethBits() & LB_RIFLE) || !self->is_bot || !lb_rifle(self))

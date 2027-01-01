@@ -34,6 +34,7 @@ typedef struct
 	byte back[MAX_PNODES];
 } tg_t;
 static tg_t tg[MAX_CLIENTS + 1];
+SEAT_STATE(tg, 0)
 static float tg_w[MAX_PNODES];
 static int tg_from[MAX_PNODES], tg_heap[MAX_PNODES], tg_pos[MAX_PNODES], tg_order[MAX_PNODES], tg_n;
 

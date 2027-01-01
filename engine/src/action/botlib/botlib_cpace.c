@@ -41,9 +41,13 @@ static float cp_push[CP_MAXP + 1];
 static qboolean cp_have_hunt[CP_MAXP + 1];
 static const float cp_edge[CP_NB + 1] = { 0, 40, 100, 160, 200, 250, 280, 300, 320, 350, 400, 450, 500 };
 static float cp_thr[MAX_CLIENTS + 1];
+SEAT_STATE(cp_thr, 0)
 static int cp_loss_frame[MAX_CLIENTS + 1];
+SEAT_STATE(cp_loss_frame, 0)
 static qboolean cp_press[MAX_CLIENTS + 1];
+SEAT_STATE(cp_press, 0)
 static float cp_win[MAX_CLIENTS + 1];
+SEAT_STATE(cp_win, 0)
 
 int BOTLIB_CpaceBits(void)
 {
@@ -205,7 +209,9 @@ float BOTLIB_CpacePushK(edict_t *self)
 
 // bit 32: no chase after the loss at loss_frame, by the player's draw (false without the bit or a hunt row)
 static int cp_nc_frame[MAX_CLIENTS + 1];
+SEAT_STATE(cp_nc_frame, 0)
 static qboolean cp_nc[MAX_CLIENTS + 1];
+SEAT_STATE(cp_nc, 0)
 qboolean BOTLIB_CpaceNoChase(edict_t *self, int loss_frame)
 {
 	if (!(BOTLIB_CpaceBits() & 32) || !self->client)

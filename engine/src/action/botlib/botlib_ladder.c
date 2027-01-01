@@ -46,8 +46,12 @@ static unsigned long c_fr[LC_N], c_hang[LC_N], c_pdown[LC_N], c_pup[LC_N], c_duc
 static double c_vz[LC_N], c_dz[LC_N];
 static unsigned long c_post[LC_N], c_msec, c_subbed, c_top;
 static qboolean ld_sub[MAX_CLIENTS + 1];
+SEAT_STATE(ld_sub, 0)
 static int ld_cls[MAX_CLIENTS + 1], ld_clsf[MAX_CLIENTS + 1];
+SEAT_STATE(ld_cls, 0)
+SEAT_STATE(ld_clsf, 0)
 static float ld_z0[MAX_CLIENTS + 1];
+SEAT_STATE(ld_z0, 0)
 static unsigned long c_tup, c_tdown, c_trev, c_tframes[3];
 static unsigned long c_paths, c_pathlad, c_pathdown, c_alt[6];	// alt / with: none, <1.1, <1.5, <2, <3, >=3
 static unsigned long c_priced;
@@ -59,6 +63,7 @@ typedef struct
 	float z0, zmin, zmax, zlast;
 } ld_trip_t;
 static ld_trip_t ldt[MAX_CLIENTS + 1];
+SEAT_STATE(ldt, 0)
 
 static void lad_cvars(void)
 {

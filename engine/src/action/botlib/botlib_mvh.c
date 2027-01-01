@@ -32,6 +32,7 @@ static struct
 	int leg_dodge, leg_frame, leg_start;	// bit 2: the held leg
 	vec3_t leg_dir;
 } mv_s[MAX_CLIENTS + 1];
+SEAT_STATE(mv_s, 0)
 static unsigned long mv_n[11], mv_why[12];	// mv_why: bit 1's failed tests (bit 16 prints them)	// behind-reached, legs held, leg samples, carry samples, lean samples, lean deg sum
 static int mv_next;
 
@@ -213,6 +214,7 @@ static struct
 	int list[MAX_NODELIST];
 	qboolean saved;
 } rh_s[MAX_CLIENTS + 1];
+SEAT_STATE(rh_s, 0)
 
 static qboolean rh_behind(edict_t *self, int node, float sp)
 {
@@ -284,6 +286,7 @@ void BOTLIB_MvhRouteHold(edict_t *self, qboolean after)
 // bit 64: the outnumbered filter's move (dir, after its cut; to = the unit bearing to the nearest known enemy)
 // bot_mvh64_b: team 2's bit 64 for the head-to-head form (0 or 1; -1 = as bot_mvh)
 static struct { vec3_t dir; int frame; } on_s[MAX_CLIENTS + 1];
+SEAT_STATE(on_s, 0)
 static qboolean mv_outn_on(edict_t *self)
 {
 	static cvar_t *b;
@@ -382,6 +385,7 @@ qboolean BOTLIB_MvhAirLean(edict_t *self, float *yaw, int src_threat)
 // bit 16: diagnostics (smokes only). A reversal: the velocity heading turns 120 deg+ over 0.1 s, both ends moving 50+ u/s, on the
 // ground, out of view, the earlier end under 150 u/s
 static struct { vec3_t v[16]; int goal, n0, cnt, nxt, f_goal, f_list, f_nxt, g1, g2, f_rev, f_lastrev; } dg_s[MAX_CLIENTS + 1];
+SEAT_STATE(dg_s, 0)
 void BOTLIB_MvhDiag(edict_t *self)
 {
 	if (!(BOTLIB_MvhBits() & 16))

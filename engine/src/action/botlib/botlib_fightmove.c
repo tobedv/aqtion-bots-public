@@ -43,6 +43,7 @@ typedef struct
 	int hits, dodges, dodges_blocked, legs, unheld, unwalked, legs_vetoed;
 } fm_state_t;
 static fm_state_t fm[MAX_CLIENTS + 1];
+SEAT_STATE(fm, 0)
 
 static fm_state_t *fm_of(edict_t *self)
 {

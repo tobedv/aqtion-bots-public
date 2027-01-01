@@ -12,7 +12,9 @@
 static cvar_t *bot_snfirst, *bot_snfirst_b, *bot_snfirst_max, *bot_snfirst_gap, *bot_snfirst_file;
 typedef struct { int start, in, line, hold; qboolean known, fired; } fs_sight_t;
 static fs_sight_t fs_s[MAX_CLIENTS + 1][MAX_CLIENTS + 1];
+SEAT_STATE(fs_s, 0)
 static struct { int frame; vec3_t fwd[FS_VIEWS]; } fs_v[MAX_CLIENTS + 1];
+SEAT_STATE(fs_v, 0)
 static float fs_own[FS_MAXP + 1];
 static unsigned long fs_n[5];	// sights, with a wait, tenths waited in all, shots held back (frames), shots
 static int fs_next;

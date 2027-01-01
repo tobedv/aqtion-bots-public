@@ -93,6 +93,7 @@ typedef struct
 	float push_g2;
 } react_t;
 static react_t rs[MAX_CLIENTS + 1];
+SEAT_STATE(rs, 0)
 
 static struct { int round; qboolean have[TEAM_TOP + 1]; float spawn[TEAM_TOP + 1][3]; } spw;
 static struct { unsigned long kills, kill_routes, losts, lost_routes, unheld, holds, push_draws, pushes, push_nospot, retargets, respots, sp_none, held, h_apply, h_locked, h_hunt, h_vis, h_line, route_costs, contact, kept, push_done, push_reg, push_died; double push_gain; } rst;

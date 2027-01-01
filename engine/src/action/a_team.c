@@ -2349,6 +2349,8 @@ static void SpawnPlayers(void)
 		if (bot_trapspawn->value)
 			AvoidTrappedTeamSpawns ();
 		BOTLIB_ModelDrillSpawns (teamplay_spawns, teamCount, potential_spawns, num_potential_spawns);
+		if (practice_on)
+			PRACTICE_Spawns (teamplay_spawns, potential_spawns, num_potential_spawns);
 	}
 
 	InitTransparentList();
@@ -2734,7 +2736,7 @@ static qboolean CheckRoundTimeLimit( void )
 			gi.bprintf( PRINT_HIGH, "Round timelimit hit.\n" );
 			IRC_printf( IRC_T_GAME, "Round timelimit hit." );
 
-			winTeam = CheckForForcedWinner();
+			winTeam = practice_on ? WINNER_TIE : CheckForForcedWinner();
 			if (WonGame( winTeam ))
 				return true;
 
@@ -2827,6 +2829,8 @@ int WonGame (int winner)
 	int i;
 	char arg[64];
 
+	if (practice_on)
+		PRACTICE_Won (winner);
 	gi.bprintf (PRINT_HIGH, "The round is over:\n");
 	IRC_printf (IRC_T_GAME, "The round is over:");
 	TELE_Round(TELE_END);
@@ -3227,7 +3231,7 @@ int CheckTeamRules (void)
 		{
 			if (!checked_tie)
 			{
-				holding_on_tie_check = 50;
+				holding_on_tie_check = practice_on ? 2 * HZ : 50;
 				return 0;
 			}
 			if (WonGame(winner))

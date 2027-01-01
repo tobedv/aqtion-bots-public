@@ -39,6 +39,7 @@ typedef struct
 	float pre_speed;	// horizontal speed when the plant began (bot_plant_spread)
 } pl_state_t;
 static pl_state_t pl[MAX_CLIENTS + 1];
+SEAT_STATE(pl, 0)
 static unsigned long st_bursts, st_elig, st_plants, st_frames, st_cut_hit, st_cut_max;
 
 static void plant_cvars(void)

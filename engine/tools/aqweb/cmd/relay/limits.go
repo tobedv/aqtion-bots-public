@@ -12,6 +12,8 @@ const (
 	eachPerson = 2               // places of one person: an old tab may still hold one
 	goneAfter  = 5 * time.Second // nobody listens where the game was
 	resumeFor  = 30 * time.Second
+	wsEvery    = 5 * time.Second  // a WebSocket is asked whether anybody is there; QUIC does it by itself, as often
+	wsAnswer   = 10 * time.Second // and given up without an answer
 )
 
 // bucket allows a rate with a second's worth of burst.

@@ -47,6 +47,7 @@ typedef struct
 	int next_log;
 } af_state_t;
 static af_state_t af_st[MAX_CLIENTS + 1];
+SEAT_STATE(af_st, 0)
 static int af_c[8];
 static int af_jr[7];	// bit 16 passes: uplink, near the end, waited out, fast enough, unsafe ahead, no floor ahead, high	// soft draws moved, starts scaled, unasked starts, floors moved, jump holds, follow-ons drawn, follow-on holds, no row
 

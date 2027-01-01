@@ -109,6 +109,7 @@ typedef struct
 	int lt_age, lt_frame;		// lt_frame: last frame the target model ran
 } lp_state_t;
 static lp_state_t lp_st[MAX_CLIENTS + 1];
+SEAT_STATE(lp_st, 0)
 
 void BOTLIB_LPLogits(const lp_net_t *n, const float F[LP_NF], int row, int ycls_fixed, float *ly, float lpch[LP_NP], int *ycls_out, float temp,
 	const float *ybias);

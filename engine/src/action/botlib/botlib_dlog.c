@@ -108,6 +108,7 @@ typedef struct
 } dl_t;
 
 static dl_t dl[MAX_CLIENTS + 1];
+SEAT_STATE(dl, 0)
 
 static dl_t *dl_of(const edict_t *self)
 {

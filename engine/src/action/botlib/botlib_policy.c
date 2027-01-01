@@ -56,9 +56,13 @@ static pol_rec_t* pol_recs;
 static int pol_n, pol_cellsize = 64;
 static char pol_map[MAX_QPATH];
 static pol_state_t pol_st[MAX_EDICTS];
+SEAT_STATE(pol_st, 0)
 static pol_know_t pol_know[MAX_EDICTS];
+SEAT_STATE(pol_know, 0)
 static vec3_t pol_lastpos[MAX_EDICTS];
+SEAT_STATE(pol_lastpos, 0)
 static byte pol_alive[MAX_EDICTS];
+SEAT_STATE(pol_alive, 0)
 static int pol_update_frame = -1, pol_round, pol_prev_rf;
 static int pol_team_alive[MAX_TEAMS + 1];
 static cvar_t* pol_on;

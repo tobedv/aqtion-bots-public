@@ -32,6 +32,7 @@ static struct
 	qboolean duck;
 	qboolean after;		// the bleeding has stopped
 } bd_s[MAX_CLIENTS + 1];
+SEAT_STATE(bd_s, 0)
 static float bd_share[BD_MAXP + 1][2];
 static qboolean bd_have[BD_MAXP + 1], bd_read;
 static char bd_path[MAX_OSPATH];

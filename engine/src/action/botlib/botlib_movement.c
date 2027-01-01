@@ -5321,6 +5321,7 @@ static qboolean ladder_bottom_exit(const edict_t* self)
 
 // bot_topout 1: the last ladder face each bot pressed, for the frames after the hull rises past the brush
 static struct { vec3_t face; int frame; } topout_face[MAX_EDICTS];
+SEAT_STATE(topout_face, 0)
 
 // bot_laddertop 1: from here straight up to height z nothing of the map is in the way (players and movers move on)
 static qboolean ladder_open(edict_t* self, const vec3_t from, float z)
@@ -5407,6 +5408,7 @@ static int ladfoot_plane(const vec3_t normal)
 	return normal[0] * normal[0] + normal[1] * normal[1] < 0.25f ? 9 : 1 + ((int)floorf(RAD2DEG(atan2f(normal[1], normal[0])) / 45.f + 8.5f) & 7);
 }
 static ladfoot_face_t ladfoot_face[MAX_EDICTS];
+SEAT_STATE(ladfoot_face, 0)
 
 static void ladfoot_ended(edict_t* self)
 {
@@ -5696,6 +5698,7 @@ static qboolean wander_repath(edict_t* self)
 // of movement draw across players and the #328 curve left bot speed flat (r +.10).
 #define PERSONA_PACE_WALK 150
 static struct { int until; qboolean walk; int frames, walked; } persona_pace[MAX_CLIENTS + 1];
+SEAT_STATE(persona_pace, 0)
 void BOTLIB_PERSONA_Pace(edict_t *self)
 {
 	if (bot_persona->value <= 0 || !self->bot.skill.persona || !self->client)
@@ -5754,6 +5757,7 @@ static qboolean BOTLIB_PERSONA_RunPaceLink(edict_t *self)
 	return true;
 }
 static struct { int calls, frames, capped, why[8]; } persona_runpace[MAX_CLIENTS + 1];
+SEAT_STATE(persona_runpace, 0)
 void BOTLIB_PERSONA_RunPace(edict_t *self)
 {
 	if (bot_persona_pace->value <= 0 || bot_persona->value <= 0 || !self->bot.skill.persona || !self->client)
@@ -5817,6 +5821,7 @@ void BOTLIB_PERSONA_ClonePause(edict_t *self)
 typedef struct { qboolean held, firing, hold_rolled;
 	signed char burst, hold_duck; int bursts, burst_add, burst_drop, holds, ladder_frames; } persona_trait_t;
 static persona_trait_t persona_trait[MAX_CLIENTS + 1];
+SEAT_STATE(persona_trait, 0)
 #define PERSONA_LADDER_GUARD 128.f
 static qboolean persona_ladder_type(int type)
 {

@@ -34,6 +34,8 @@ type hub struct {
 	back    *back        // sockets shared by all, with -batch
 	m       metrics
 
+	wsEvery, wsAnswer time.Duration
+
 	mu      sync.Mutex
 	used    map[string]int64 // number of a used ticket -> when it expires
 	resume  map[string]*session
@@ -45,7 +47,7 @@ type hub struct {
 }
 
 func newHub(key []byte, games map[string]string, origins []string) *hub {
-	return &hub{now: time.Now, each: 8, max: 200, key: key, games: games, origins: origins, used: map[string]int64{}, persons: map[string]int{}, all: map[*session]bool{}, resume: map[string]*session{},
+	return &hub{now: time.Now, wsEvery: wsEvery, wsAnswer: wsAnswer, each: 8, max: 200, key: key, games: games, origins: origins, used: map[string]int64{}, persons: map[string]int{}, all: map[*session]bool{}, resume: map[string]*session{},
 		count: map[string]int{}, sources: map[string]netip.Addr{}}
 }
 

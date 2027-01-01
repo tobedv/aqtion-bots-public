@@ -22,6 +22,7 @@ void Drop_Weapon(edict_t *ent, gitem_t *item);
 static const int mains[] = { M4_NUM, SNIPER_NUM, MP5_NUM, M3_NUM, HC_NUM };
 static cvar_t *bot_loot, *bot_loot_b, *bot_loot_p, *bot_loot_k;
 static struct { int next, since, took; qboolean dry, willing; } lb[MAX_CLIENTS + 1];
+SEAT_STATE(lb, 0)
 static struct { unsigned long spells, willing, chances, dropped, armed, taken; } ls;
 
 static int loot_bits(const edict_t *self)
@@ -77,6 +78,7 @@ static edict_t *loot_ahead(edict_t *self)
 // bit 2: living time with 2 or 3 left of both teams, how much of it dry or without a main gun, and the guns, by team; one line a round
 static struct { unsigned long left, dry, none, live, took, own, thrown, lost; } lt[3];
 static struct { int has, thrown, entered; } ltb[MAX_CLIENTS + 1];
+SEAT_STATE(ltb, 0)
 static int lt_go;		// the frame of the go
 
 static void loot_count(edict_t *self, int cn)
@@ -168,6 +170,7 @@ typedef struct
 
 static lg_gun_t lg[LG_MAX];
 static lg_bot_t lgb[MAX_CLIENTS + 1];
+SEAT_STATE(lgb, 0)
 enum { LN_REST, LN_NODE, LN_AVOID, LN_UNSEEN, LN_CHANCE, LN_WAY, LN_NUM };
 static struct { unsigned long no[LN_NUM], asked, go, noroute, enemy, late, gone, thrown, taken, passing; } lgs;
 static const float lg_band[LG_BANDS] = { 50.f, 150.f, 250.f, 400.f, 600.f, 850.f };

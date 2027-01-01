@@ -1334,6 +1334,7 @@ void BOTLIB_TouchingLadder(edict_t* self)
 
 // bot_debug: a bot on the ground whose ladder probe hits a ladder brush, with no nav ladder node near (#233). Once per 2 s per bot.
 static int lp_next[MAX_CLIENTS];
+SEAT_STATE(lp_next, 1)
 void BOTLIB_LadderProbeLog(edict_t* self, const trace_t* tr)
 {
 	const int c = self - g_edicts - 1;
@@ -1357,6 +1358,7 @@ void BOTLIB_LadderProbeLog(edict_t* self, const trace_t* tr)
 static const float hear_radius[] = { 1400.f, 450.f, 500.f, 300.f, 350.f, 700.f };
 static const char *hear_name[] = { "gunfire", "footsteps", "a landing", "a reload", "a jump", "a door" };
 static int hear_contact[MAX_CLIENTS];
+SEAT_STATE(hear_contact, 1)
 
 void BOTLIB_Hear(edict_t *who, const vec3_t where, int kind)
 {

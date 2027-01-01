@@ -289,6 +289,7 @@ static struct
 	int let_until[2], let_on[2];			// bits 16/32: one in-line draw per hold, kept 3 s
 	// counters, per match
 } pb[MAX_CLIENTS + 1];
+SEAT_STATE(pb, 0)
 static struct { unsigned long bind_full, bind_cut, bind_rds, bind_len, bind_held; } pbs;	// bit 256 counters
 static struct { unsigned long n[2], full, cut_rl, cut_hard, cut_wpn, held, swing, rds, len, gaps, gapfr, runs, runrds, runspent, fresh; } pos;	// bit 512
 static struct { unsigned long bursts, extended, cut, gaps, firsts, trails, beliefs, leaves, dwells, rl_draws, rl_topups, rl_let, bd_draws, bd_let; } pst;
@@ -842,6 +843,7 @@ static struct { float go, mean; qboolean set; } kt_p[KT_MAXP + 1];
 static char kt_path[MAX_OSPATH];
 static qboolean kt_read;
 static int kt_until[MAX_CLIENTS + 1];
+SEAT_STATE(kt_until, 0)
 static unsigned kt_stat[3];	// kills while firing, tails drawn, tail frames fired
 
 static int BOTLIB_KTailOn(void)
@@ -924,9 +926,11 @@ void BOTLIB_PersKillNote(edict_t *victim, edict_t *attacker)
 // sight +1.4 deg, v75aim). Here, from the start of the bot's think to the command, a tail's trigger and firing state are hidden:
 // only the command keeps the trigger down.
 static struct { qboolean on; int buttons, ws; } kt_mask[MAX_CLIENTS + 1];
+SEAT_STATE(kt_mask, 0)
 // bot_ktail 16 (v83off): the same for a loss tail (bit 4). The tails cost V81 about 2% of kills while the kill tail with this mask
 // did not, so the run past a loss is hidden from the think too: the view and mover go on out of the fight.
 static int lt_until[MAX_CLIENTS + 1];
+SEAT_STATE(lt_until, 0)
 
 void BOTLIB_PersKillTailMask(edict_t *self, qboolean on)
 {
@@ -966,9 +970,14 @@ void BOTLIB_PersKillTailMask(edict_t *self, qboolean on)
 // second. Console line BOTPAIR every 60 s (cumulative).
 static cvar_t *bot_tele_pair;
 static struct { int frame, grp, seen, h0, s0; qboolean kill, die, rl, open; float spd; } tp_ev[2][MAX_CLIENTS + 1];
+SEAT_STATE(tp_ev[0], 0)
+SEAT_STATE(tp_ev[1], 0)
 static unsigned long tp_n[2][2][12];	// events, sight 1 s, sight 3 s, ride-up sum, trigger down, hits, shots, kill, death, reload, speed sum, speed frames
 static int tail_held[MAX_CLIENTS + 1];	// last frame a kill or loss tail held the trigger (bot_ktail 32)
+SEAT_STATE(tail_held, 0)
 static int tail_rds[MAX_CLIENTS + 1], tail_gun[MAX_CLIENTS + 1];	// bot_ktail 64: rounds and gun on that frame
+SEAT_STATE(tail_rds, 0)
+SEAT_STATE(tail_gun, 0)
 static unsigned long tail_refund;
 
 // bot_ktail 64 (v84pair, a diagnostic first): the rounds a tail fires come back to the magazine on the next frame, so a tail spends
@@ -1115,6 +1124,8 @@ static struct { float p0, mean; qboolean set; } lt_p[KT_MAXP + 1];
 static char lt_path[MAX_OSPATH];
 static qboolean lt_read;
 static int lt_fire[MAX_CLIENTS + 1], lt_see[MAX_CLIENTS + 1];
+SEAT_STATE(lt_fire, 0)
+SEAT_STATE(lt_see, 0)
 static unsigned lt_stat[8];	// losses while firing, tails drawn, tail frames held, stopped early: rounds, weapon state, mate in line; seen again; bit 32 releases
 
 static void BOTLIB_LTailLoad(void)
@@ -1157,6 +1168,8 @@ static void BOTLIB_LTailLoad(void)
 
 // bot_hand 4096: more than 0.2 s into the spray and a wall within 100 units ahead. No other path of blind fire lacks a wall check
 static int nw_from[MAX_CLIENTS + 1], nw_last[MAX_CLIENTS + 1];
+SEAT_STATE(nw_from, 0)
+SEAT_STATE(nw_last, 0)
 static qboolean tail_at_wall(const edict_t *self, int cn)
 {
 	const int now = level.framenum;

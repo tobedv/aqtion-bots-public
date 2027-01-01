@@ -115,6 +115,7 @@ typedef struct
 	float st_exp_sum, st_dist_sum, st_dwell_sum;
 } cv_state_t;
 static cv_state_t cv[MAX_CLIENTS + 1];
+SEAT_STATE(cv, 0)
 
 static cv_state_t *cv_of(edict_t *self)
 {

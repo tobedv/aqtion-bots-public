@@ -728,6 +728,7 @@ void BOTLIB_HuntNavPrint(void)
 static cvar_t *bot_height, *bot_height_dir, *bot_height_b;	// _b: team 2's bits, for tests (-1 = as bot_height)
 static struct { char map[64]; qboolean ok; float z, last; int n; struct { float x0, y0, x1, y1, part; char kind; } a[HGT_MAX]; } hgt;
 static struct { qboolean high, swap, move, one; int fell; int since, until, goal, leg, leg_frame; const char *why; vec3_t at; int seen; } hgb[MAX_CLIENTS + 1];
+SEAT_STATE(hgb, 0)
 static struct { unsigned long ask[2], swap[2], again, leg, way, other, fail, moves, stuck, fell; } hgc;
 static int hgt_next;
 

@@ -364,8 +364,13 @@ typedef struct
 static jump_cache_t jump_cache[JUMP_CACHE_SIZE];
 static char jump_cache_map[MAX_QPATH];
 static int runup_since[MAX_EDICTS];
+SEAT_STATE(runup_since, 0)
 static int air_duck_link[MAX_EDICTS];
+SEAT_STATE(air_duck_link, 0)
 static int air_dj_link[MAX_EDICTS], air_dj_from[MAX_EDICTS], air_dj_t0[MAX_EDICTS];
+SEAT_STATE(air_dj_link, 0)
+SEAT_STATE(air_dj_from, 0)
+SEAT_STATE(air_dj_t0, 0)
 
 static jump_cache_t *BOTLIB_PredictJumpCache(int from, int to)
 {
@@ -1046,6 +1051,7 @@ typedef struct
 	float turn_sign, turn_goal;
 } rp_run_t;
 static rp_run_t rp_run[MAX_EDICTS];
+SEAT_STATE(rp_run, 0)
 
 void BOTLIB_UplinkReplayReset(void)
 {
@@ -1574,6 +1580,7 @@ typedef struct
 	float air_z;
 } hop_t;
 static hop_t hop_st[MAX_EDICTS];
+SEAT_STATE(hop_st, 0)
 
 typedef struct { float yaw_off; int air; int dj; } hop_variant_t;	// air: 0 run on, 1 let go, 2 brake once falling
 static const hop_variant_t hop_variants[] = {
@@ -2166,6 +2173,7 @@ typedef struct
 	qboolean afterend;	// bot_afterend carried this link's jump out after a round's end
 } ju_t;
 static ju_t ju_s[MAX_EDICTS];
+SEAT_STATE(ju_s, 0)
 static int ju_stat[6];	// back, go, up, blocked, goal dropped, too low
 
 static qboolean ju_floor(const vec3_t at, float up, vec3_t out)
@@ -2844,6 +2852,8 @@ static qboolean sp_walkable_ground(edict_t *self, const vec3_t o, const vec3_t t
 }
 
 static int sp_pull_frame[MAX_EDICTS], sp_next_check[MAX_EDICTS];
+SEAT_STATE(sp_pull_frame, 0)
+SEAT_STATE(sp_next_check, 0)
 
 qboolean BOTLIB_StringPullWalkable(edict_t *self, const vec3_t o, const vec3_t to)	// bot_mvh 1: the string pull's hull and floor test
 {
@@ -2983,6 +2993,7 @@ typedef struct
 } sj_t;
 
 static sj_t sj[MAX_EDICTS];
+SEAT_STATE(sj, 0)
 
 // Slot timers and planned polylines belong to the old map and frame clock.
 // Keep them between rounds, but start a new level like a fresh server.
@@ -3557,6 +3568,7 @@ typedef struct {
     vec3_t prev, exit;
 } pace_watch_t;
 static pace_watch_t pace_watch[MAX_EDICTS];
+SEAT_STATE(pace_watch, 0)
 
 static void pace_observe(edict_t *self)
 {
@@ -3590,6 +3602,7 @@ typedef struct {
     float z, initial, target;
 } pace_state_t;
 static pace_state_t pace_state[MAX_EDICTS];
+SEAT_STATE(pace_state, 0)
 static float pace_limit(float initial, float skill)
 {
     static const float gain[][3] = {

@@ -50,6 +50,7 @@ typedef struct
 	int multi_frame;			// bit 8: last frame two or more enemies were in sight at once
 } pr_state_t;
 static pr_state_t pr[MAX_CLIENTS + 1];
+SEAT_STATE(pr, 0)
 static unsigned long st_loss, st_elig, st_chase, st_resight, st_arrive, st_time, st_unsafe, st_dead, st_frames, st_cdraw, st_cpress, st_noleave;
 static unsigned long st_multi, st_safe_lines, st_safe_time;
 

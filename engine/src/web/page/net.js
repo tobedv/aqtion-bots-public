@@ -7,6 +7,8 @@ const RESUME_MS = 30_000
 const OPEN_MS = 4_000
 // where UDP is blocked nothing answers WebTransport: soon the other way is tried beside it
 const BESIDE_MS = 1_200
+// the relay says a word on a WebSocket every 5 s, whatever the game does
+const QUIET_S = 12
 const LEAVE = new TextEncoder().encode('leave')
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -67,13 +69,34 @@ async function openWebSocket(relay, query, on, signal) {
   const ws = new WebSocket(`${relay.ws}?${query}`)
   ws.binaryType = 'arraybuffer'
   signal.addEventListener('abort', () => ws.close())
-  ws.onmessage = ({ data }) => (typeof data === 'string' ? on.control(JSON.parse(data)) : on.packet(new Uint8Array(data)))
+  let quiet = 0
+  let heard = false
+  ws.onmessage = ({ data }) => {
+    quiet = 0
+    if (typeof data !== 'string') return on.packet(new Uint8Array(data))
+    const msg = JSON.parse(data)
+    // a relay from before never says it: then nothing is to be read from its silence
+    if (msg.here) heard = true
+    on.control(msg)
+  }
   await new Promise((ok, no) => {
     ws.onopen = ok
     ws.onerror = ws.onclose = () => no(new Error('WebSocket did not open'))
   })
   ws.onerror = null
-  ws.onclose = (e) => on.close(e.code === REFUSED.ws ? e.reason : undefined)
+  // A line can die without a word, and closing it then waits for an answer: so it ends here at once. Seconds are
+  // counted, not read from the clock: a page that was asleep has to hear first what has come meanwhile.
+  const watch = setInterval(() => {
+    if (!heard || ++quiet < QUIET_S) return
+    ws.close()
+    gone()
+  }, 1000)
+  const gone = (reason) => {
+    clearInterval(watch)
+    ws.onclose = ws.onmessage = null
+    on.close(reason)
+  }
+  ws.onclose = (e) => gone(e.code === REFUSED.ws ? e.reason : undefined)
 
   return {
     kind: 'WebSocket',

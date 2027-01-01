@@ -44,6 +44,7 @@ static struct
 	int onset_frame;	// the last frame the aim was in its onset
 	qboolean first_done;
 } ah_s[MAX_CLIENTS + 1];
+SEAT_STATE(ah_s, 0)
 static unsigned ah_stat[6];	// mapped, clamped, flipped, first steps, first clamped, calls
 void BOTLIB_AimHReport(void);
 

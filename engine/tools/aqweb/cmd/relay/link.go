@@ -75,6 +75,24 @@ func (l *wsLink) control(msg any) error {
 	return l.c.Write(ctx, websocket.MessageText, b)
 }
 
+// watch ends a line that has gone silent, which TCP alone may not notice for many minutes. The browser answers a ping
+// by itself and hides it from the page, so the page gets a word of its own to know the line by.
+func (l *wsLink) watch(every, answer time.Duration) {
+	for {
+		time.Sleep(every)
+		if l.control(map[string]bool{"here": true}) != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), answer)
+		err := l.c.Ping(ctx)
+		cancel()
+		if err != nil {
+			l.c.CloseNow()
+			return
+		}
+	}
+}
+
 // close does not wait for the other side's answer, which may never come
 func (l *wsLink) close(code int, reason string) {
 	status := websocket.StatusNormalClosure
@@ -153,12 +171,14 @@ func (h *hub) serveWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	// A browser hides from the page why it was turned away at the door, so it
 	// is let in to be told.
-	var l link = &wsLink{c: c}
+	ws := &wsLink{c: c}
 	if no != nil {
-		l.close(refused, no.Error())
-		l.receive()
+		ws.close(refused, no.Error())
+		ws.receive()
 		return
 	}
+	go ws.watch(h.wsEvery, h.wsAnswer)
+	var l link = ws
 	if s.line != nil {
 		l = newSlowLink(l, s.line)
 	}

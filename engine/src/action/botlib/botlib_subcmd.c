@@ -67,6 +67,7 @@ static struct
 	float jump_z;		// ... the take-off height
 	int rejumps;		// ... re-jumps made since
 } sub_st[MAX_EDICTS];
+SEAT_STATE(sub_st, 0)
 
 #define SUB_AIR_TOP	400.f	// bit 128: no gain above this (people's out-of-contact air speed is 335 u/s on average, 350+ half the time)
 
@@ -77,6 +78,7 @@ static struct
 				// 64 re-jump, 128 chain contact take-off, 256 jump held to next frame, 512 slopefix kept a lost floor,
 				// 1024 bit 8192 cleared it; k = sub-command that left the ground
 } sub_tag[MAX_EDICTS];
+SEAT_STATE(sub_tag, 0)
 
 void BOTLIB_SubTag(const edict_t *self, int frame, char *buf, size_t size)
 {
@@ -127,6 +129,7 @@ int BOTLIB_SubMsec(int msec, int i, int n)
 // the 10 Hz one at the sub-command length (h = v^2/2g - v dt/2).
 static float sub_boost_raw(void);
 static int sub_boost_frame[MAX_EDICTS];
+SEAT_STATE(sub_boost_frame, 0)
 
 // The bot input's jump boost was given this frame (botlib_ai.c)
 void BOTLIB_SubBoostMark(edict_t *ent)

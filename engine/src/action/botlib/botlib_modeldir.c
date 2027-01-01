@@ -3288,7 +3288,9 @@ static float cdx_dial_of(const edict_t *e)
 // world for the test (off) and put back (on)
 static int ghost_n;
 static edict_t *ghost_e[MAX_CLIENTS];
+SEAT_STATE(ghost_e, 1)
 static solid_t ghost_s[MAX_CLIENTS];
+SEAT_STATE(ghost_s, 1)
 static void legs_ghost(qboolean off)
 {
 	if (!(cd_bits() & 2097152))
@@ -4217,6 +4219,7 @@ qboolean BOTLIB_ModelLegOn(const edict_t *self)
 // spawn (-936, 200) the 40 u "drop" 19 -> 1752 is a low rail people hop over; bots pressed into it at 0 u/s for about 3 s (two or
 // three a round there, 9% of the rounds) until the lanes gave up, and STUCK there after ACTION
 static int sd_stall_since[MAX_EDICTS];
+SEAT_STATE(sd_stall_since, 0)
 static unsigned long sd_hops;
 static void small_drop_hop(edict_t *self)
 {

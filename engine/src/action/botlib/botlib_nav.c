@@ -2103,6 +2103,8 @@ int BOTLIB_NAV_ComputeSCCDry(int *comp)
 static int se_num, se_from[SINKEXIT_MAX], se_to[SINKEXIT_MAX];
 static byte se_reach[MAX_PNODES];	// at load: node reaches the core
 static int se_tries, se_climbs, se_exits, se_state[MAX_EDICTS], se_link[MAX_EDICTS];
+SEAT_STATE(se_state, 0)
+SEAT_STATE(se_link, 0)
 
 void BOTLIB_NAV_SinkExitLinks(void)
 {

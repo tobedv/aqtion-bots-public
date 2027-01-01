@@ -42,6 +42,7 @@ typedef struct
 	int wait;						// a drawn stop waits for the end of a running leg until this frame
 } fs_state_t;
 static fs_state_t fs[MAX_CLIENTS + 1];
+SEAT_STATE(fs, 0)
 static unsigned long n_fire, n_elig, n_stop, n_stopf, n_still, n_cut_trig, n_cut_hit, n_held, n_through, n_paid;
 
 static int fs_bits(edict_t *self)

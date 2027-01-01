@@ -69,6 +69,8 @@ static int pc_rounds(edict_t *self)
 
 // ---- bit 2: trailing bursts through flicker
 static int pc_lost[MAX_EDICTS], pc_flick_until[MAX_EDICTS];
+SEAT_STATE(pc_lost, 0)
+SEAT_STATE(pc_flick_until, 0)
 
 // The trail's drawn time; the loss it was drawn for is remembered for a regained sight
 float BOTLIB_PaceTrailTime(edict_t *self, float t)
@@ -132,6 +134,8 @@ qboolean BOTLIB_PaceTrailFlicker(edict_t *self)
 
 // ---- bit 4: the crouch release next to drops
 static int pc_lip_frame[MAX_EDICTS], pc_lip_near[MAX_EDICTS];
+SEAT_STATE(pc_lip_frame, 0)
+SEAT_STATE(pc_lip_near, 0)
 
 // A damaging drop (or lava/slime) under the hull moved dist along the flat dir; a wall ends the probe there
 static qboolean pc_drop_at(edict_t *self, const vec3_t dir, float dist)

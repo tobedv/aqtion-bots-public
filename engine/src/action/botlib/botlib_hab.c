@@ -38,6 +38,7 @@ static struct
 	int snl_lim;		// bit 4: this magazine's top-up limit + 1, 0 = draw one
 	qboolean deep;		// bit 8: this zoom-in goes deep
 } hb_s[MAX_CLIENTS + 1];
+SEAT_STATE(hb_s, 0)
 static unsigned long hb_n[8];	// legs scaled, still spells, crouched spells, crouched samples, limits drawn, top-ups held, deep zooms, zooms
 static int hb_next;
 

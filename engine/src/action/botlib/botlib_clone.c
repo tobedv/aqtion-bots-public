@@ -139,6 +139,7 @@ static struct
 	int settle_until;	// bit 8192: rest through this frame after a snap
 	int pause_until, pause_next;	// bit 16384
 } cl_s[MAX_CLIENTS + 1];
+SEAT_STATE(cl_s, 0)
 
 int BOTLIB_CloneBits(void)
 {
@@ -790,6 +791,8 @@ typedef struct
 static cvar_t *bot_clone_x, *bot_clone_xfile, *bot_clone_xelig, *bot_clone_xgl, *bot_clone_xah, *bot_clone_xahl, *bot_clone_xahc, *bot_clone_xrlx;
 static double cx_fr[8];	// bit 128 counters: moving out of view, of them ahead, off-heading sum, out-of-view frames, turn bursts there, alive, 330+
 static float cx_lastdy[MAX_CLIENTS + 1], cx_prevyaw[MAX_CLIENTS + 1];
+SEAT_STATE(cx_lastdy, 0)
+SEAT_STATE(cx_prevyaw, 0)
 static clonex_persona_t cx_p[CL_MAXP + 1];
 static char cx_path[MAX_OSPATH];
 static qboolean cx_read;
@@ -802,6 +805,7 @@ static struct
 	int ah_until, ah_check;		// bit 16: an ahead look's end; the frame its corner check last ran
 	qboolean ah_corner;
 } cx_s[MAX_CLIENTS + 1];
+SEAT_STATE(cx_s, 0)
 static int cx_stat[10], cx_next;	// glances in/out, trail starts, trail scaled, reloads view/lull, ahead looks, ahead cut, fast
 
 int BOTLIB_CloneXBits(void)

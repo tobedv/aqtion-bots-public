@@ -47,6 +47,7 @@ static struct
 	int sl_frame, sl_on;	// bit 2: the last draw's frame; the pistol is held for the low rifle while the threat lasts
 	int p_gun, p_rds, p_hold;	// bit 16: the gun and MK23 rounds on the last command, the frame the pause ends
 } wp[MAX_CLIENTS + 1];
+SEAT_STATE(wp, 0)
 static unsigned long wp_stat[10];	// empty spells drawn, reload, pistol; low-rifle draws, switches; pistol shots, pauses, pause frames
 
 int BOTLIB_WeapBits(void)

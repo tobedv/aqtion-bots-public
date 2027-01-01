@@ -362,6 +362,28 @@ float BOTLIB_PERSONA_SniperShare(const bot_persona_t* p)
 	return p->w_sniper * k * k;
 }
 
+static struct { void *at; size_t each; int n, first; } seat_state[256];
+static int num_seat_state;
+
+void BOTLIB_SeatState(void *at, size_t size, size_t each, int first)
+{
+	if (num_seat_state < (int)(sizeof(seat_state) / sizeof(*seat_state)))
+	{
+		seat_state[num_seat_state].at = at;
+		seat_state[num_seat_state].each = each;
+		seat_state[num_seat_state].n = size / each;
+		seat_state[num_seat_state++].first = first;
+	}
+}
+
+void BOTLIB_ClearSeat(const edict_t *self)
+{
+	const int e = self - g_edicts;
+	for (int i = 0; i < num_seat_state; i++)
+		if (e - seat_state[i].first >= 0 && e - seat_state[i].first < seat_state[i].n)
+			memset((byte *)seat_state[i].at + seat_state[i].each * (e - seat_state[i].first), 0, seat_state[i].each);
+}
+
 void BOTLIB_SKILL_Init(edict_t* bot)
 {
 	bot->bot.skill.difficulty = 0;

@@ -132,6 +132,7 @@ typedef struct
 	float turn_d, turn_tgt;		// its size at the start and its target yaw
 } vh_state_t;
 static vh_state_t vs[MAX_CLIENTS + 1];
+SEAT_STATE(vs, 0)
 
 enum { VHS_FRAMES, VHS_DRAWS, VHS_PDRAWS, VHS_SEEN, VHS_FIRE, VHS_REACT, VHS_LINK, VHS_ZOOM, VHS_WATER, VHS_THREAT, VHS_CUT, VHS_HOLDOUT, VHS_LAG, VHS_NOVEC,
 	VHS_EXEC_EQ, VHS_REAL_EQ, VHS_REAL_N, VHS_YIELD, VHS_TCC, VHS_TURN, VHS_TURNS, VHS_TLONG, VHS_SCOPED, VHS_JREST, VHS_JGATED, VHS_PNOTGT, VHS_NUM };

@@ -58,6 +58,7 @@ typedef struct
 	qboolean geo;
 } st_state_t;
 static st_state_t stl[MAX_CLIENTS + 1];
+SEAT_STATE(stl, 0)
 static unsigned long c_spells, c_moved, c_frames, c_blocked, c_lroutes;
 static unsigned long c_still[6], c_mv[5];	// moving command but still: blocked 24 u ahead, direction reversed in 4 frames, speed under 60, crouched, other
 	// still frames in contact on the ground, not shooting: command stand, hold flag, trigger down (no shot), moving command, ladder/air/water, sniper

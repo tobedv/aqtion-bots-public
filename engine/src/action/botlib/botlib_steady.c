@@ -26,6 +26,7 @@ static struct
 	int goal, goal_n, goal_frame;	// bit 32
 	int slow, slow_frame;			// frames a held way made no headway
 } st_s[MAX_CLIENTS + 1];
+SEAT_STATE(st_s, 0)
 static unsigned long st_n[8];
 static int st_next;
 static qboolean st_off;	// this map is in bot_steady_off_maps
@@ -79,8 +80,11 @@ int BOTLIB_SteadyBits(const edict_t *self)
 // 4096 = the spray that runs on past a lost or killed enemy ends at a wall within 100 units, after its first 0.2 s
 static cvar_t *bot_hand, *bot_hand_b, *bot_hand_gap, *bot_hand_room, *bot_hand_sharp;
 static struct { int side, side_at, side_seen, shut, open_at; qboolean open; } hd_s[MAX_CLIENTS + 1];
+SEAT_STATE(hd_s, 0)
 static struct { int node; float z, wide; qboolean hole; vec3_t mid; } hl_s[MAX_CLIENTS + 1];
+SEAT_STATE(hl_s, 0)
 static struct { vec3_t v, out, w; int frame, seen; float gap; } he_s[MAX_CLIENTS + 1];
+SEAT_STATE(he_s, 0)
 
 static int hd_bits(const edict_t *self)
 {

@@ -3822,7 +3822,9 @@ int BOTLIB_RoundFrames(void)
 // node) retried every frame; now it waits 0.5 s, doubling to 8 s, per failure
 #define HUM_PICK_BACKOFF_MAX 16
 static int hum_pick_fails[MAX_EDICTS];
+SEAT_STATE(hum_pick_fails, 0)
 static int hum_pick_wait_until[MAX_EDICTS];
+SEAT_STATE(hum_pick_wait_until, 0)
 
 static qboolean hum_pick_failed(edict_t *self)
 {

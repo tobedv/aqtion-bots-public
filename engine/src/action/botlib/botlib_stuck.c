@@ -73,6 +73,7 @@ typedef struct
 	float start_z, check_dist;
 } platescape_t;
 static platescape_t platescape_st[MAX_EDICTS];
+SEAT_STATE(platescape_st, 0)
 static int platescape_stat_plans, platescape_stat_reached, platescape_stat_failed;
 
 // Straight line from org to above the node at org's height, crouched box: no
@@ -205,8 +206,11 @@ static qboolean BOTLIB_PlatEscape(edict_t *self)
 
 // bot_stuckmoving: XY path run since the stuck sampler last restarted its window
 static float sm_trail[MAX_EDICTS];
+SEAT_STATE(sm_trail, 0)
 static int sm_window[MAX_EDICTS];
+SEAT_STATE(sm_window, 0)
 static vec3_t sm_prev[MAX_EDICTS];
+SEAT_STATE(sm_prev, 0)
 static int sm_stat_kept;
 static qboolean BOTLIB_PerchEscape(edict_t *self);
 
@@ -686,6 +690,7 @@ typedef struct
 	qboolean ns_counted;
 } avoid_t;
 static avoid_t avoid_st[MAX_EDICTS];
+SEAT_STATE(avoid_st, 0)
 static int avoid_stat_stalls, avoid_stat_deflects, avoid_stat_nofit, avoid_stat_nearstalls, avoid_stat_next;
 static cvar_t *bot_avoid;
 
@@ -1065,6 +1070,7 @@ static void BOTLIB_WaterMarkBad(bot_aim_state_t *a)
 
 // bot_water 4: a point more than 24 u against the current; a swimmer's best input only holds it in place there
 static qboolean wu_side[MAX_EDICTS];	// the exit was picked for lying to the side or downstream
+SEAT_STATE(wu_side, 0)
 static qboolean BOTLIB_WaterUpstream(edict_t *self, const vec3_t pos)
 {
 	const int pc = self->watertype;	// as pmove reads it, at the feet
@@ -1232,7 +1238,12 @@ static float BOTLIB_WaterTurn(float cur, float want, float maxstep)
 // ---------------------------------------------------------------------------
 static cvar_t *bot_water;
 static int wu_until[MAX_EDICTS], wu_still[MAX_EDICTS];
+SEAT_STATE(wu_until, 0)
+SEAT_STATE(wu_still, 0)
 static vec3_t wu_dir[MAX_EDICTS], wu_goal[MAX_EDICTS], wu_start[MAX_EDICTS];
+SEAT_STATE(wu_dir, 0)
+SEAT_STATE(wu_goal, 0)
+SEAT_STATE(wu_start, 0)
 static int wu_stat[3];	// pins found, escapes planned, none found
 
 int BOTLIB_WaterBits(void)
@@ -1681,6 +1692,7 @@ void BOTLIB_LedgeAssist(edict_t *self)
 // bot_afterend: what the switch gave up after a round's end, apart from the bot's own lists, gone when the countdown starts
 typedef struct { int from, to, until; qboolean jump; } afterend_link_t;
 static afterend_link_t afterend_given[MAX_EDICTS][4];
+SEAT_STATE(afterend_given, 0)
 
 qboolean BOTLIB_AfterEndAvoided(const edict_t *ent, int from, int to, qboolean jump)
 {
@@ -1805,6 +1817,7 @@ typedef struct
 	int given[4][2], given_n;
 } noswing_t;
 static noswing_t noswing[MAX_EDICTS];
+SEAT_STATE(noswing, 0)
 
 static int fall_link_type(int from, int to);
 
@@ -1953,6 +1966,7 @@ typedef struct
 	int fire_frame, fire_to, block_to, block_until, down_until;
 } ladder_stall_t;
 static ladder_stall_t ladder_stall[MAX_EDICTS];
+SEAT_STATE(ladder_stall, 0)
 
 qboolean BOTLIB_LadderStallBlocked(edict_t *ent, int from, int to)
 {
@@ -2052,6 +2066,7 @@ void BOTLIB_LadderStall(edict_t *self)
 #define SPIN_QUIET   3.0f
 typedef struct { vec3_t lo, hi, last, at; float run; int start, seen, flips, cur, next, fired, enemy; } spin_t;
 static spin_t spin_st[MAX_EDICTS];
+SEAT_STATE(spin_st, 0)
 
 void BOTLIB_SpinStall(edict_t *self)
 {
@@ -2154,7 +2169,9 @@ typedef struct
 	short fwd, side, up;
 } guard_note_t;
 static guard_note_t guard_note[MAX_EDICTS];
+SEAT_STATE(guard_note, 0)
 static fall_t fall_st[MAX_EDICTS];
+SEAT_STATE(fall_st, 0)
 
 // bot_debug: the last FALLHIST_N frames before each move (origin, velocity, ground, the guard's word, the command, the layer's tag of
 // the frame before), printed as one BOTFALLHIST line with every BOTFALL (v101sub: where sub-stepped frames take bots over edges)
@@ -2168,6 +2185,7 @@ typedef struct
 	char tag[16];
 } fallhist_t;
 static fallhist_t fallhist[MAX_EDICTS][FALLHIST_N];
+SEAT_STATE(fallhist, 0)
 
 // bot_debug: mean ground speed of live bots and the share of their moving ground frames (over 100 u/s) whose command is empty,
 // printed every 30 s (v101sub: where 25 ms sub-commands lose speed)
@@ -2411,6 +2429,7 @@ typedef struct
 	float yaw, lip;
 } ladderback_t;
 static ladderback_t ladderback_st[MAX_EDICTS];
+SEAT_STATE(ladderback_st, 0)
 static int ladderback_starts, ladderback_grabs, laddercatch_steers;
 
 // The rungs' facing, from where the graph says a climber hangs
@@ -2966,6 +2985,11 @@ static qboolean guard_steer(edict_t *self, usercmd_t *ucmd, int lt, qboolean dro
 #define FIGHTLEDGE_RUNIN_AIR 150.f	// ladderexit's brake speed
 
 static int fl_hp[MAX_EDICTS], fl_hit[MAX_EDICTS], fl_log[MAX_EDICTS], fl_mount[MAX_EDICTS], fl_runlog[MAX_EDICTS];
+SEAT_STATE(fl_hp, 0)
+SEAT_STATE(fl_hit, 0)
+SEAT_STATE(fl_log, 0)
+SEAT_STATE(fl_mount, 0)
+SEAT_STATE(fl_runlog, 0)
 static int fl_stat[6];
 
 // Is there a damaging drop (or lava/slime) under the hull moved dist along the flat dir? A wall in the way stops the probe there
@@ -3081,6 +3105,7 @@ static void fl_runin(edict_t *self, usercmd_t *ucmd)
 #define FS_KNOCK	32
 static cvar_t *bot_fallspeed;
 static int fs_stat[3], fs_log[MAX_EDICTS];
+SEAT_STATE(fs_log, 0)
 static int fs_bits(void)
 {
 	if (!bot_fallspeed)
@@ -3311,6 +3336,7 @@ static void fight_ledge(edict_t *self, usercmd_t *ucmd)
 #define LEDGEBACK_PROBE 64.f
 #define LEDGEBACK_SPEED 300.f
 static int ledgeback_count, ledgeback_log[MAX_EDICTS];
+SEAT_STATE(ledgeback_log, 0)
 static qboolean ledge_back(edict_t *self, usercmd_t *ucmd)
 {
 	vec3_t away = { 0, 0, 0 }, land;
@@ -3392,7 +3418,9 @@ static qboolean ladder_lip_approach(edict_t *self, usercmd_t *ucmd)
 }
 
 static int stall_guard_frame[MAX_EDICTS];	// frame the guard last emptied a grounded bot's move (bot_stalllog)
+SEAT_STATE(stall_guard_frame, 0)
 static int lipguard_brakes, lipguard_stops, lipguard_grabs, lipguard_grabcaps, lipguard_catches, lipguard_log[MAX_EDICTS];	// bot_lipguard (bot_debug lines)
+SEAT_STATE(lipguard_log, 0)
 
 // bot_hitlaunch (#327): T_Damage adds 0.4 up to every hit's knockback, so a hit can lift a bot off the floor (urban2 347<->2197 at
 // the ladder top: vz ~420, 17 frames of air, 220 hp). Ladder nodes, links and contacts all skip the guard, air brake included.
@@ -3400,6 +3428,7 @@ static int lipguard_brakes, lipguard_stops, lipguard_grabs, lipguard_grabcaps, l
 // floor rising faster than 180 u/s, which pmove ungrounds and a bot's own jump never shows here: pmove clears the ground in the
 // jump's own frame) until it is back on its floor. #321/#327 launches were 300-500 u/s up before pmove.
 static int hitlaunch_frame[MAX_EDICTS];
+SEAT_STATE(hitlaunch_frame, 0)
 static qboolean hit_launched(edict_t *self)
 {
 	const int ei = (int)(self - g_edicts);
@@ -3419,6 +3448,7 @@ static qboolean hit_launched(edict_t *self)
 // 37-130 u/s. When the empty move itself prices as a fall, push one frame away from the edge: against the slide, else against
 // the vetoed move, else toward the current node, and only if that frame and the coast after it land safely.
 static int stopbrake_brakes, stopbrake_unsafe, stopbrake_log[MAX_EDICTS];
+SEAT_STATE(stopbrake_log, 0)
 static const char *stop_brake(edict_t *self, usercmd_t *ucmd, qboolean node_ok)
 {
 	bot_t *b = &self->bot;
@@ -3473,7 +3503,10 @@ static const char *stop_brake(edict_t *self, usercmd_t *ucmd, qboolean node_ok)
 #define SINKHOLD_LANE 32.f
 #define SINKHOLD_SEQ 32
 static int sh_go[MAX_EDICTS], sh_state[MAX_EDICTS];
+SEAT_STATE(sh_go, 0)
+SEAT_STATE(sh_state, 0)
 static ladderback_t sh_face[MAX_EDICTS];
+SEAT_STATE(sh_face, 0)
 static int sh_backs, sh_holds, sh_gos, sh_aborts, sh_blocks;
 
 // leg frames of (yaw, wish dir, pace), then rest frames of (yaw, wish2, pace2): no damage, no hazard, no drop past 48 u
@@ -3885,6 +3918,7 @@ static const char *fall_guard(edict_t *self, usercmd_t *ucmd, int *dmg_out)
 }
 
 static int guard_acted_frame[MAX_EDICTS];
+SEAT_STATE(guard_acted_frame, 0)
 // This command and the slide after it cost nothing, and after one frame of it the bot can still stop on the floor it stands on
 qboolean BOTLIB_GuardCanStop(edict_t *self, const usercmd_t *ucmd)
 {
@@ -4089,6 +4123,7 @@ typedef struct
 	const char *mode;
 } stall_t;
 static stall_t stall_st[MAX_EDICTS];
+SEAT_STATE(stall_st, 0)
 
 static int stall_cause(edict_t *self, const stall_t *st)
 {

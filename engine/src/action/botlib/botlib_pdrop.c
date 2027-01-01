@@ -67,14 +67,23 @@ static byte pd_has[MAX_PNODES];
 static char pd_map[MAX_QPATH];
 // per bot: the link the executor last drove and when it was on the take-off; in-drop state
 static int pd_arm_k[MAX_EDICTS], pd_arm_f[MAX_EDICTS], pd_air_k[MAX_EDICTS], pd_gnd_f[MAX_EDICTS];
+SEAT_STATE(pd_arm_k, 0)
+SEAT_STATE(pd_arm_f, 0)
+SEAT_STATE(pd_air_k, 0)
+SEAT_STATE(pd_gnd_f, 0)
 static byte pd_ledge[PD_MAX];		// the list gave the cost of a miss
 static byte pd_aim[PD_MAX];		// the run aims at the landing from wherever it starts
 #define PD_SHUT_MAX 16
 static int pd_shut_n, pd_shut[PD_SHUT_MAX][2];
 static vec3_t pd_gnd_o[MAX_EDICTS];	// where the bot first touched the floor after a drop
+SEAT_STATE(pd_gnd_o, 0)
 // per bot: links it gave up (the guard kept refusing the move, or the health ran short at the edge), until when
 #define PD_AVOID_N 4
 static int pd_av_k[MAX_EDICTS][PD_AVOID_N], pd_av_until[MAX_EDICTS][PD_AVOID_N], pd_refuse[MAX_EDICTS], pd_arm_t0[MAX_EDICTS];
+SEAT_STATE(pd_av_k, 0)
+SEAT_STATE(pd_av_until, 0)
+SEAT_STATE(pd_refuse, 0)
+SEAT_STATE(pd_arm_t0, 0)
 static unsigned long c_avoid, c_narrow;
 static unsigned long c_starts[PD_MAX], c_made[PD_MAX], c_off[PD_MAX], c_dmg[PD_MAX], c_replan, c_guard_ok, c_guard_no;
 

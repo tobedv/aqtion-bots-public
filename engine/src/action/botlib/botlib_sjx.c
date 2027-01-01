@@ -67,8 +67,10 @@ static float sjx_jh[SJX_MAXR][SJX_NJ], sjx_jp[SJX_MAXR][SJX_NJ];	// bit 256: the
 static int sjx_nj[SJX_MAXR];
 static float sjx_sc[SJX_MAXR];	// bit 4096: the player's soft-chain chance (< 0 = none)	// bit 16: the player's single-jump gain (u/s; 0 = none)
 static struct { float start; int air; } sjx_as[MAX_CLIENTS + 1];
+SEAT_STATE(sjx_as, 0)
 static float sjx_fd[SJX_MAXR][3];	// bit 8: in-view crouch share slow / moving, mean run (samples); share < 0 = none
 static struct { int crouch; int frame; int seen; int onset; } sjx_cs[MAX_CLIENTS + 1];
+SEAT_STATE(sjx_cs, 0)
 static int sjx_pers[SJX_MAXP + 1];
 static int sjx_c[8];	// chains drawn, peak holds (frames), hop counts drawn, no row, crouch frames added, in-view frames, air strafe / hold frames
 

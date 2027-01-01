@@ -105,6 +105,7 @@ typedef struct
 	int leg_ask, leg_frame;				// MV_STATS: the fight leg the mover asked for (direction + 1) and when
 } mv_state_t;
 static mv_state_t ms[MAX_CLIENTS + 1];
+SEAT_STATE(ms, 0)
 
 enum { MS_DRAWS, MS_STILL, MS_WALK, MS_RUN, MS_FAST, MS_STOPS, MS_LIFTS, MS_HOPREQ, MS_CROUCH, MS_LEGS, MS_SKIP_LINK, MS_SKIP_KEEP, MS_NOVEC,
 	MS_SIDE, MS_BACK, MS_FWD, MS_DEV, MS_DEVDUCK, MS_DEVDIR, MS_NUM };
@@ -463,6 +464,7 @@ static float fd_tab[MV_MAXP + 1][3];
 static qboolean fd_has[MV_MAXP + 1];
 static char fd_for[MAX_OSPATH + 2];
 static struct { int dir, until, last, start, rifle, walked; } fd[MAX_CLIENTS + 1];	// the running leg (INTENT_DODGE_*, none = the route), its end, its last frame, its first; the next rifle shot: 0 not drawn, 1 run, 2 walk; its last walked frame
+SEAT_STATE(fd, 0)
 
 static int fd_bits(edict_t *self)
 {
@@ -1088,6 +1090,7 @@ static cvar_t *bot_pslope, *bot_pslope_lvl, *bot_pslope_up, *bot_pslope_tau, *bo
 static unsigned long lv10_n[6];	// out-of-view samples, slope applied, descents, chain-look samples, chains, sum of offsets x10
 static int lv10_next;
 static struct { int chain_frame; float off; int ps_frame; float ps_off; } lv10_s[MAX_CLIENTS + 1];
+SEAT_STATE(lv10_s, 0)
 
 static void lv10_cvars(void)
 {

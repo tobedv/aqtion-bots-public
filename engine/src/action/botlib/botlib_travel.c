@@ -44,7 +44,9 @@ int BOTLIB_TravelBits(void)
 // banks, hazel's middle ledge: the walk cap had kept bots slow there, a 300 u/s run carried them over, and a fight starting
 // at the edge carried them sideways). Elsewhere the old caps stand. Cached for 0.1 s.
 static int lift_frame[MAX_CLIENTS + 1];
+SEAT_STATE(lift_frame, 0)
 static qboolean lift_ok[MAX_CLIENTS + 1];
+SEAT_STATE(lift_ok, 0)
 
 qboolean BOTLIB_TravelLift(edict_t *self)
 {
@@ -109,8 +111,11 @@ qboolean BOTLIB_TravelReverse(edict_t *self, float heading, float head)
 // moving frames in the first 0.5 s after the loss, 8% at 0.5-1 s and 6-7% from 1 s on (their level anyway); bots held 13-14%
 // for the whole 3 s. Each loss draws how long the look back lasts; then the travel look takes over at once.
 static int lg_seen[MAX_CLIENTS + 1];
+SEAT_STATE(lg_seen, 0)
 static float lg_for[MAX_CLIENTS + 1];
+SEAT_STATE(lg_for, 0)
 static qboolean lg_done[MAX_CLIENTS + 1];
+SEAT_STATE(lg_done, 0)
 
 qboolean BOTLIB_TravelLetGo(edict_t *self, float since, const vec3_t spot)
 {
@@ -148,6 +153,9 @@ qboolean BOTLIB_TravelLetGo(edict_t *self, float since, const vec3_t spot)
 
 // What lowered the speed (TRAVELDBG only): the director's walk source lasts until its next pass, the follower's notes a frame
 static int tw_note[MAX_CLIENTS + 1], tw_note_frame[MAX_CLIENTS + 1], tw_dir[MAX_CLIENTS + 1];
+SEAT_STATE(tw_note, 0)
+SEAT_STATE(tw_note_frame, 0)
+SEAT_STATE(tw_dir, 0)
 
 void BOTLIB_TravelNote(edict_t *self, int why, qboolean director_pass)
 {
@@ -188,7 +196,9 @@ static int td_eng_mv, td_eng_back;
 static int td_n, td_bin[5], td_cn[TC_NUM], td_next, td_mv, td_back, td_back_src[15], td_side, td_side_src[15], td_src[15], td_back_rev, td_air, td_back_air;
 static double td_cs[TC_NUM];
 static float td_head[MAX_CLIENTS + 1][8];
+SEAT_STATE(td_head, 0)
 static int td_hn[MAX_CLIENTS + 1];
+SEAT_STATE(td_hn, 0)
 static int td_oth[6][3], td_oth_side[6];	// TRAVELDBG: frames of view source 'other' by humanlook mode and time since a sight
 
 void BOTLIB_TravelStat(edict_t *self, const usercmd_t *ucmd)

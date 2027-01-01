@@ -3644,6 +3644,9 @@ qboolean PRACTICE_NoScope(const edict_t *bot);
 void PRACTICE_Route(edict_t *self);
 void PRACTICE_Walk(edict_t *self, qboolean after);
 void PRACTICE_Cmd(edict_t *self, usercmd_t *ucmd);
+void PRACTICE_Won(int winner);
+const char *PRACTICE_NameOf(const edict_t *bot);
+void PRACTICE_Spawns(edict_t **spawns, edict_t **all, int num);
 
 void Portal_Count(portal_count_t *pc);
 void Portal_RunFrame(void);
@@ -3653,6 +3656,7 @@ qboolean Portal_Waiting(void);
 qboolean Portal_MatchExitFrame(void);
 void Portal_SetExitReason(const char *reason);
 void Portal_UserinfoToken(edict_t *ent, const char *userinfo);
+void Portal_HoldName(edict_t *ent, char *userinfo);
 qboolean Portal_SV_Cmds(void);
 qboolean Portal_Report(edict_t *ent, const char *text, const char *more);
 void Portal_ReportFrame(void);
