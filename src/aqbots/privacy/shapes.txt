@@ -54,6 +54,8 @@
 .learn	n*3
 .pdrop	n*11
 .pdrop	n*12
+.pdrop	n*13
+.pdrop	x n*6
 .sight	C n*10
 .sight	C n*14
 .sight	C n*18

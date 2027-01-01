@@ -153,6 +153,7 @@ weap-a30.tsv
 wp
 wp1
 wy
+x
 ytab
 zones
 zoom
