@@ -3700,6 +3700,9 @@ static const char *fall_guard(edict_t *self, usercmd_t *ucmd, int *dmg_out)
 		return "drop-link-ok";
 	if (ground && node_ok && !drop_link && ucmd->upmove <= 0 && guard_drop_ahead(self, dmg, land))
 		return "drop-ahead-ok";
+	// the straight prediction runs past a take-off node close to the edge from 200 u away: enough that the bot can still stop after this move
+	if (ground && node_ok && !drop_link && ucmd->upmove <= 0 && BOTLIB_PDropAimAhead(self) && guard_eval_ex(self, ucmd, 0.7f, land, true) <= 0)
+		return "aim-ahead-ok";
 	stat_veto++;
 	if (bot_debug->value && level.framenum - stat_log[self - g_edicts] >= 2 * HZ)
 	{

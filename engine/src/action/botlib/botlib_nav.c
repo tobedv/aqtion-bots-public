@@ -2944,6 +2944,11 @@ qboolean BOTLIB_DijkstraPath(edict_t* ent, int from, int to, qboolean path_rando
 			else if (cd_has[n] && BOTLIB_NAV_CountdownLink(n, t))
 				continue;	// bot_countdown 4: people's countdown drops are free drops or nothing
 			// bot_pdrop 1: people's drops carry their own price (length + damage bound), or are closed to a bot without the health
+			if (!cd_drop && BOTLIB_PDropShut(ent, n, t))
+			{
+				DLOG(wl_refuse(n, t, "shut"));
+				continue;
+			}
 			const float pdc = !cd_drop ? BOTLIB_PDropCost(ent, n, t) : -1.f;
 			if (pdc == -2.f)
 			{

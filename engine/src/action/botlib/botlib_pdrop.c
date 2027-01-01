@@ -4,12 +4,14 @@
 // high ground by dropping off an edge, and for most bot paths through a ladder the nav has no other way down. From people's 10 Hz
 // frames (v102drop an/dropmine.py, an/sites.py) the free falls of 120 u or more are clustered into drop sites;
 // <bot_pdrop_dir>/<map>.pdrop (outside git, coordinates only) lists them:
-//   tx ty tz lx ly lz espd eyaw bound n [jump [miss]]
+//   tx ty tz lx ly lz espd eyaw bound n [jump [miss [aim]]]
 // take-off (the last row on the edge), landing, people's speed (u/s) and heading (deg) over the edge, the damage bound (hp: the
 // most people's landings there cost, 90th percentile), uses and the share of people who jumped off.
 // miss: the drop people take in place of the ladder beside it, often onto a ledge; what a fall past its landing costs (hp). It is the
 // bound of the link, and the rules on narrow landings and on the gain over the plain route do not apply. A ledge without a node:
 // the link leads to the node on the floor below (pd_below), two drops in a row.
+// aim: 1 = people cross the edge anywhere near the take-off and all make for the landing (a narrow ledge): the run does the same.
+//   x ax ay az bx by bz: the nav link a -> b is shut while falls cost health.
 //  1 = links. For each line: the from node is a non-ladder node level with the take-off (32 u), within 128 u of it and not past the
 //      edge along the heading; the to node is the node nearest the landing (96 u, 40 u of height). A NODE_STAND_DROP link from -> to
 //      unless the nav already has one; only drops that shorten the plain route by bot_pdrop_gain (default 1.3) times or more, or whose
@@ -66,6 +68,9 @@ static char pd_map[MAX_QPATH];
 // per bot: the link the executor last drove and when it was on the take-off; in-drop state
 static int pd_arm_k[MAX_EDICTS], pd_arm_f[MAX_EDICTS], pd_air_k[MAX_EDICTS], pd_gnd_f[MAX_EDICTS];
 static byte pd_ledge[PD_MAX];		// the list gave the cost of a miss
+static byte pd_aim[PD_MAX];		// the run aims at the landing from wherever it starts
+#define PD_SHUT_MAX 16
+static int pd_shut_n, pd_shut[PD_SHUT_MAX][2];
 static vec3_t pd_gnd_o[MAX_EDICTS];	// where the bot first touched the floor after a drop
 // per bot: links it gave up (the guard kept refusing the move, or the health ran short at the edge), until when
 #define PD_AVOID_N 4
@@ -181,6 +186,15 @@ static const char *pd_no;
 const char *BOTLIB_PDropNo(void)	// why the last BOTLIB_PDropCost refused
 {
 	return pd_no;
+}
+
+// A link the list shuts (x lines): never the way while a fall costs health
+qboolean BOTLIB_PDropShut(const edict_t *ent, int from, int to)
+{
+	for (int i = 0; i < pd_shut_n; i++)
+		if (pd_shut[i][0] == from && pd_shut[i][1] == to)
+			return pd_live() && !pd_ledge_off(ent);
+	return false;
 }
 
 float BOTLIB_PDropCost(const edict_t *ent, int from, int to)
@@ -341,6 +355,7 @@ void BOTLIB_PDropLinks(void)
 {
 	pd_cvars();
 	pd_n = 0;
+	pd_shut_n = 0;
 	pd_nladmark = 0;
 	memset(pd_has, 0, sizeof(pd_has));
 	memset(pd_ladmark, 0, sizeof(pd_ladmark));
@@ -372,7 +387,7 @@ void BOTLIB_PDropLinks(void)
 	const qboolean log = (BOTLIB_PDropBits() & 8) != 0;
 	int lines = 0, nofrom = 0, noto = 0, there = 0, nogain = 0, full = 0, capped = 0;
 	// pass 1: every line against the nav as loaded (node pair, plain route without the drop)
-	typedef struct { vec3_t T, L; float spd, yaw, bound, cnt, plain, direct, jshare, miss; int from, to; qboolean have, lad; } pd_cand_t;
+	typedef struct { vec3_t T, L; float spd, yaw, bound, cnt, plain, direct, jshare, miss, aim; int from, to; qboolean have, lad; } pd_cand_t;
 	static pd_cand_t cand[2048];
 	int nc = 0;
 	while (fgets(line, sizeof(line), f) && nc < 2048)
@@ -380,7 +395,25 @@ void BOTLIB_PDropLinks(void)
 		pd_cand_t *c = &cand[nc];
 		memset(c, 0, sizeof(*c));
 		c->miss = -1.f;
-		if (line[0] == '#' || sscanf(line, "%f %f %f %f %f %f %f %f %f %f %f %f", &c->T[0], &c->T[1], &c->T[2], &c->L[0], &c->L[1], &c->L[2], &c->spd, &c->yaw, &c->bound, &c->cnt, &c->jshare, &c->miss) < 9)
+		if (line[0] == 'x')
+		{
+			vec3_t e[2];
+			int n[2] = { INVALID, INVALID };
+			if (sscanf(line + 1, "%f %f %f %f %f %f", &e[0][0], &e[0][1], &e[0][2], &e[1][0], &e[1][1], &e[1][2]) == 6)
+				for (int i = 0; i < numnodes; i++)
+					for (int j = 0; j < 2; j++)
+						if (n[j] == INVALID && VectorDistance(nodes[i].origin, e[j]) < 4.f)
+							n[j] = i;
+			if (n[0] == INVALID || n[1] == INVALID || pd_shut_n >= PD_SHUT_MAX)
+				Com_Printf("PDROP %s: shut line not used: %s", level.mapname, line);
+			else
+			{
+				pd_shut[pd_shut_n][0] = n[0];
+				pd_shut[pd_shut_n++][1] = n[1];
+			}
+			continue;
+		}
+		if (line[0] == '#' || sscanf(line, "%f %f %f %f %f %f %f %f %f %f %f %f %f", &c->T[0], &c->T[1], &c->T[2], &c->L[0], &c->L[1], &c->L[2], &c->spd, &c->yaw, &c->bound, &c->cnt, &c->jshare, &c->miss, &c->aim) < 9)
 			continue;
 		lines++;
 		const float hy = DEG2RAD(c->yaw);
@@ -539,6 +572,7 @@ void BOTLIB_PDropLinks(void)
 		pd_yaw[k] = c->yaw;
 		pd_bound[k] = c->bound;
 		pd_ledge[k] = c->miss >= 0.f;
+		pd_aim[k] = c->aim > 0.f;
 		// a jump off the edge where people jumped, or where a walk-off at run speed falls short of the landing
 		const float g = sv_gravity->value > 0.f ? sv_gravity->value : 800.f, fall = c->T[2] - c->L[2];
 		const float reach = 300.f * sqrtf(2.f * (fall > 0.f ? fall : 0.f) / g);
@@ -679,7 +713,9 @@ void BOTLIB_PDropCmd(edict_t *self, usercmd_t *ucmd)
 	const float bx = self->s.origin[0] - pd_take[k][0], by = self->s.origin[1] - pd_take[k][1];
 	const float along = bx * cosf(hy) + by * sinf(hy), side = -bx * sinf(hy) + by * cosf(hy);
 	float wyaw = pd_yaw[k];
-	if (fabsf(side) > 12.f || along < -96.f)
+	if (pd_aim[k])
+		wyaw = RAD2DEG(atan2f(pd_land[k][1] - self->s.origin[1], pd_land[k][0] - self->s.origin[0]));
+	else if (fabsf(side) > 12.f || along < -96.f)
 	{
 		// aim at a point on the heading line short of the take-off
 		const float back = along < -48.f ? 0.f : -32.f;
@@ -721,6 +757,21 @@ void BOTLIB_PDropFire(edict_t *self, usercmd_t *ucmd)
 	const int ei = (int)(self - g_edicts);
 	if (pd_air_k[ei] >= 0)
 		ucmd->buttons &= ~BUTTON_ATTACK;
+}
+
+// The path's next link but one is a drop that aims at its landing: the run up to its take-off node is no fall yet
+qboolean BOTLIB_PDropAimAhead(const edict_t *self)
+{
+	const bot_t *b = &self->bot;
+	if (!pd_live() || pd_ledge_off(self))
+		return false;
+	for (int i = 0; i + 1 < b->node_list_count && i + 1 < MAX_NODELIST; i++)
+		if (b->node_list[i] == b->next_node)
+		{
+			const int k = BOTLIB_PDropLink(b->next_node, b->node_list[i + 1]);
+			return k >= 0 && pd_aim[k];
+		}
+	return false;
 }
 
 // Fall guard (bit 4): the move of a drop link lands at its landing. ground: on the floor (else in the air on a started drop)

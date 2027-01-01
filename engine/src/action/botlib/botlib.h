@@ -1141,6 +1141,8 @@ int BOTLIB_PDropLink(int from, int to);
 float BOTLIB_PDropBound(int from, int to);
 qboolean BOTLIB_GapIs(int from, int to);	// bot_gapj: the link is a strafe jump over a gap
 int BOTLIB_PDropTo(const vec3_t T, const vec3_t L);
+qboolean BOTLIB_PDropAimAhead(const edict_t *self);
+qboolean BOTLIB_PDropShut(const edict_t *ent, int from, int to);
 float BOTLIB_PDropCost(const edict_t *ent, int from, int to);
 float BOTLIB_PDropLadderExtra(const edict_t *ent, int from, int to);
 void BOTLIB_PDropLinks(void);
