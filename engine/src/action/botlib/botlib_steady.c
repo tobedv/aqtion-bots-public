@@ -801,6 +801,8 @@ void BOTLIB_HandCmd(edict_t *self, usercmd_t *ucmd)
 	qboolean line;
 	if ((hd_bits(self) & 8192) && self->bot.see_enemies)
 		he_s[st_idx(self)].seen = level.framenum;
+	if (IS_ALIVE(self) && (hd_bits(self) & 256) && BOTLIB_AfterEnd(4))
+		BOTLIB_JumpUpCmd(self, ucmd);
 	if (!IS_ALIVE(self) || (teamplay->value && (!team_round_going || lights_camera_action > 0)) || ((hd_bits(self) & 256) && BOTLIB_JumpUpCmd(self, ucmd)) ||
 		((hd_bits(self) & 32) && hl_cmd(self, ucmd)))
 		return;

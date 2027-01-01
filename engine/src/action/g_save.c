@@ -875,6 +875,7 @@ void InitGame( void )
 	bot_climb = gi.cvar("bot_climb", "26", 0); // 26 = all bits, see g_main.c (#215, #232)
 	bot_nodefeet = gi.cvar("bot_nodefeet", "0", 0);
 	bot_noswing = gi.cvar("bot_noswing", "0", 0);
+	bot_afterend = gi.cvar("bot_afterend", "0", 0);
 	bot_goalarrive = gi.cvar("bot_goalarrive", "1", 0); // (#226)
 	bot_ladderback = gi.cvar("bot_ladderback", "1", 0); // (#210, #224, #232)
 	bot_stuckmoving = gi.cvar("bot_stuckmoving", "1", 0); // 1 = v2 model path (#273, #288). 0 = off (#266)

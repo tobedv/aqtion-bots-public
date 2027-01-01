@@ -652,6 +652,7 @@ cvar_t* bot_sight_cue;	// bot_sight 2: chance a rest-look decision takes the tea
 cvar_t* bot_trapspawn;	// 1 = round-based teamplay: a team spot the nav marks TRAPPED (cut off from the main component) is swapped for a free one (#211)
 cvar_t* bot_nodefeet;	// 1 = a node of the path counts as reached only with the feet near its height, not from under its ledge
 cvar_t* bot_noswing;	// 1 = outside the live round, no running to and fro under a next node that hangs overhead: stop there and give the link up
+cvar_t* bot_afterend;	// Bits, after a round's end until the next countdown: 1 the model's last goal isn't asked for again, the goal picker sends the bot on, 2 a link that brings it no nearer is given up as in the round, 4 a planned jump up is carried out as in the round
 cvar_t* bot_goalarrive;	// Bits: 1 a hotspot or perch counts as reached within 56 u, or 80 u below it where the path ended, 2 keep the run speed on reaching a goal (#226)
 cvar_t* bot_ladderback;	// 1 = back onto a ladder from its top, facing the rungs, instead of walking off the lip (#210)
 cvar_t* bot_ladderexit;	// Bits: 1 hold the rungs through a ladder's top exit until the feet clear the lip, then head for the landing; 2 a fighting bot on the ground at a ladder isn't exempt from the fall guard, 4 walking pace and no hops within 192 u of a ladder-top descent, 8 a firm push onto the landing after a top exit (#271)

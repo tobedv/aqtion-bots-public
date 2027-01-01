@@ -2162,7 +2162,8 @@ typedef struct
 	float z, yaw;
 	qboolean used;
 	vec3_t at;
-	int hard_from[2], hard_to[2], hard_until[2], drops, drops_until;
+	int hard_from[2], hard_to[2], hard_until[2], drops[2], drops_until[2];
+	qboolean afterend;	// bot_afterend carried this link's jump out after a round's end
 } ju_t;
 static ju_t ju_s[MAX_EDICTS];
 static int ju_stat[6];	// back, go, up, blocked, goal dropped, too low
@@ -2320,7 +2321,7 @@ qboolean BOTLIB_JumpUpAvoided(const edict_t *ent, int from, int to)
 	for (int i = 0; i < 2; i++)
 		if (u->hard_until[i] > level.framenum && u->hard_from[i] == from && u->hard_to[i] == to)
 			return true;
-	return false;
+	return BOTLIB_AfterEndAvoided(ent, from, to, true);
 }
 
 static void ju_block(edict_t *self, ju_t *u, const char *why)
@@ -2329,19 +2330,25 @@ static void ju_block(edict_t *self, ju_t *u, const char *why)
 	u->phase = JU_OFF;
 	if (b->current_node != u->from || b->next_node != u->to)
 		return;
-	const int k = u->hard_until[0] > u->hard_until[1];
-	u->hard_from[k] = u->from;
-	u->hard_to[k] = u->to;
-	u->hard_until[k] = level.framenum + JU_AVOID * HZ;
+	const qboolean ae = u->afterend && BOTLIB_AfterEnd(4);	// the switch's doing: nothing of it in the lists the next round reads
 	ju_stat[3]++;
-	BOTLIB_LinkBlock(self, JU_AVOID, why);
+	if (ae)
+		BOTLIB_AfterEndBlock(self, JU_AVOID, why, true);
+	else
+	{
+		const int k = u->hard_until[0] > u->hard_until[1];
+		u->hard_from[k] = u->from;
+		u->hard_to[k] = u->to;
+		u->hard_until[k] = level.framenum + JU_AVOID * HZ;
+		BOTLIB_LinkBlock(self, JU_AVOID, why);
+	}
 	if (b->current_node != u->from || b->next_node != u->to)
 		return;
 	// the way still begins here: another goal. Twice, or a pit with this one way out would hold the bot
-	if (u->drops_until < level.framenum)
-		u->drops = 0;
-	u->drops_until = level.framenum + JU_AVOID * HZ;
-	if (++u->drops > 2)
+	if (u->drops_until[ae] < level.framenum)
+		u->drops[ae] = 0;
+	u->drops_until[ae] = level.framenum + JU_AVOID * HZ;
+	if (++u->drops[ae] > 2)
 		return;
 	ju_stat[4]++;
 	b->goal_node = INVALID;
@@ -2403,7 +2410,7 @@ static int ju_link(edict_t *self, int from, int to)
 		u->to = to;
 		u->phase = JU_OFF;
 		u->fails = u->still = 0;
-		u->used = false;
+		u->used = u->afterend = false;
 		u->z = z;
 	}
 	else if (level.framenum - u->last > 2)	// down again after a jump
@@ -2471,6 +2478,8 @@ static int ju_link(edict_t *self, int from, int to)
 qboolean BOTLIB_JumpUpCmd(edict_t *self, usercmd_t *ucmd)
 {
 	ju_t *u = &ju_s[self - g_edicts];
+	if (BOTLIB_AfterEnd(4) && (u->phase || u->want == level.framenum))
+		u->afterend = true;
 	if (u->want == level.framenum && !u->phase && ucmd->upmove < 0 && self->groundentity && !BOTLIB_GuardActed(self))
 	{
 		// a jump that lands was turned into a crouch beside the wall

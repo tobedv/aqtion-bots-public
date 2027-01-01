@@ -1678,14 +1678,33 @@ void BOTLIB_LedgeAssist(edict_t *self)
 #define LINK_NOPROGRESS_FAST    0.8f   // bot_fastrecover
 #define LINK_AVOID_SECONDS      6.0f
 
+// bot_afterend: what the switch gave up after a round's end, apart from the bot's own lists, gone when the countdown starts
+typedef struct { int from, to, until; qboolean jump; } afterend_link_t;
+static afterend_link_t afterend_given[MAX_EDICTS][4];
+
+qboolean BOTLIB_AfterEndAvoided(const edict_t *ent, int from, int to, qboolean jump)
+{
+	if (!bot_afterend->value)
+		return false;
+	const afterend_link_t *g = afterend_given[ent - g_edicts];
+	for (int i = 0; i < 4; i++)
+		if (g[i].until > level.framenum && g[i].from == from && g[i].to == to && (g[i].jump || !jump))
+			return true;
+	return false;
+}
+
 qboolean BOTLIB_LinkAvoided(edict_t *ent, int from, int to)
 {
+	if (BOTLIB_AfterEndAvoided(ent, from, to, false))
+		return true;
 	const bot_aim_state_t *a = &ent->bot.aim;
 	for (int i = 0; i < 4; i++)
 		if (a->avoid_until[i] > level.framenum && a->avoid_from[i] == from && a->avoid_to[i] == to)
 			return true;
 	return false;
 }
+
+static void link_leave(edict_t *self, int seconds, const char *why);
 
 // Avoid the link the bot is on for a while and re-path
 static void link_block(edict_t *self, int seconds, const char *why)
@@ -1698,12 +1717,18 @@ static void link_block(edict_t *self, int seconds, const char *why)
 	a->avoid_from[slot] = b->current_node;
 	a->avoid_to[slot] = b->next_node;
 	a->avoid_until[slot] = level.framenum + seconds * HZ;
+	link_leave(self, seconds, why);
+}
+
+static void link_leave(edict_t *self, int seconds, const char *why)
+{
+	bot_t *b = &self->bot;
 	if (bot_debug->value)
 		gi.dprintf("%s %s link %d -> %d at [%.0f %.0f %.0f], avoiding it for %ds\n", self->client->pers.netname, why,
 			b->current_node, b->next_node, self->s.origin[0], self->s.origin[1], self->s.origin[2], seconds);
 
 	DLOG(BOTLIB_DLogGoalEnd(self, "blocked"); BOTLIB_DLogBlocked(self, why, seconds));
-	a->prog_next = INVALID;
+	b->aim.prog_next = INVALID;
 	int goal = b->goal_node;
 	b->node_travel_time = 0;
 	if (goal != INVALID && goal < numnodes)
@@ -1721,6 +1746,17 @@ static void link_block(edict_t *self, int seconds, const char *why)
 void BOTLIB_LinkBlock(edict_t *self, int seconds, const char *why)
 {
 	link_block(self, seconds, why);
+}
+
+void BOTLIB_AfterEndBlock(edict_t *self, int seconds, const char *why, qboolean jump)
+{
+	afterend_link_t *g = afterend_given[self - g_edicts];
+	int k = 0;
+	for (int i = 1; i < 4; i++)
+		if (g[i].until < g[k].until)
+			k = i;
+	g[k] = (afterend_link_t){ self->bot.current_node, self->bot.next_node, level.framenum + seconds * HZ, jump };
+	link_leave(self, seconds, why);
 }
 
 static int fall_link_type(int from, int to);
@@ -1827,6 +1863,31 @@ void BOTLIB_NoSwing(edict_t *self)
 	b->bi.speed = 0;	// this frame's move was made for the link
 }
 
+// ---------------------------------------------------------------------------
+// bot_afterend: the model decides nothing once the round is over, yet its last answer stayed the next goal: a bot that had reached it got
+// it back every frame and ran to and fro over it until the countdown. And LinkProgress stopped with the round, so a next node out of
+// reach held the bot as long. A jump up was planned but its commands rested with the round, so the bot ran to and fro under the edge
+// and the plan kept LinkProgress off the link. What is given up here is free again before the countdown's first route; what a bot gives
+// up after the end without the switch stays as it is.
+// ---------------------------------------------------------------------------
+static int afterend_round;	// last frame of a live round in this game, 0 = none yet
+
+qboolean BOTLIB_AfterEnd(int bit)
+{
+	return ((int)bot_afterend->value & bit) && teamplay->value && !team_round_going && lights_camera_action <= 0 && team_game_going &&
+		afterend_round > 0 && afterend_round <= level.framenum;
+}
+
+void BOTLIB_AfterEndFrame(edict_t *self)
+{
+	if (!teamplay->value || !team_game_going || afterend_round > level.framenum)	// another game or map
+		afterend_round = 0;
+	if (team_round_going && lights_camera_action <= 0)
+		afterend_round = level.framenum;
+	if (!BOTLIB_AfterEnd(2 | 4))
+		memset(afterend_given[self - g_edicts], 0, sizeof(afterend_given[0]));
+}
+
 void BOTLIB_LinkProgress(edict_t *self)
 {
 	bot_t *b = &self->bot;
@@ -1838,7 +1899,7 @@ void BOTLIB_LinkProgress(edict_t *self)
 		b->bi.speed >= 100.f && !(a->engaged && b->see_enemies) &&
 		nodes[b->next_node].type != NODE_LADDER && nodes[b->next_node].type != NODE_PLATFORM &&
 		nodes[b->next_node].type != NODE_TELEPORTER && nodes[b->current_node].type != NODE_LADDER &&
-		!(teamplay->value && (!team_round_going || lights_camera_action > 0));
+		(!(teamplay->value && (!team_round_going || lights_camera_action > 0)) || BOTLIB_AfterEnd(2));
 	if (!track)
 	{
 		a->prog_next = INVALID;
@@ -1862,7 +1923,10 @@ void BOTLIB_LinkProgress(edict_t *self)
 	if ((level.framenum - a->prog_frame) < (int)((bot_fastrecover->value || BOTLIB_IntentOn() ? LINK_NOPROGRESS_FAST : LINK_NOPROGRESS_SECONDS) * HZ))
 		return;
 
-	link_block(self, LINK_AVOID_SECONDS, "BLOCKED");
+	if (BOTLIB_AfterEnd(2))
+		BOTLIB_AfterEndBlock(self, LINK_AVOID_SECONDS, "BLOCKED", false);
+	else
+		link_block(self, LINK_AVOID_SECONDS, "BLOCKED");
 }
 
 

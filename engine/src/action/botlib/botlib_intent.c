@@ -498,7 +498,7 @@ qboolean BOTLIB_IntentModelOnward(edict_t *self)
 	vec3_t pos;
 	if (BOTLIB_DrillGoal(self))
 		return true;	// bot_drill: the rig's landing
-	if (!bot_model_onward->value || !BOTLIB_ModelActive() || !BOTLIB_ModelOnward(self, pos))
+	if (!bot_model_onward->value || !BOTLIB_ModelActive() || BOTLIB_AfterEnd(1) || !BOTLIB_ModelOnward(self, pos))
 		return false;
 	const int n = nearest_node(pos);
 	if (n == INVALID || n == self->bot.current_node)

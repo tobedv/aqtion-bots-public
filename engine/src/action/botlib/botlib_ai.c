@@ -847,6 +847,8 @@ void BOTLIB_Think(edict_t* self)
 	// Between rounds: settle the team loadout (one sniper + spray) before the
 	// next spawn hands out weapons, and reset the per-round opening hold
 	BOTLIB_RoleLoadoutBetweenRounds(self);
+	if (bot_afterend->value)
+		BOTLIB_AfterEndFrame(self);
 	BOTLIB_TAC_Update(self); // sides, role table (once per frame, whichever bot thinks first)
 	BOTLIB_GapViewFor(self);	// after what is planned for both teams
 	if (teamplay->value && !team_round_going)
