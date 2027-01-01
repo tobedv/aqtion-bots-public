@@ -503,10 +503,13 @@ qboolean BOTLIB_IntentModelOnward(edict_t *self)
 	const int n = nearest_node(pos);
 	if (n == INVALID || n == self->bot.current_node)
 		return false;
+	if (BOTLIB_TopGoalBits() && BOTLIB_TopGoalAsk(self, n, "onward"))
+		return false;
 	DLOG(BOTLIB_DLogGoal(self, "onward"));
 	self->bot.goal_node = INVALID;
 	BOTLIB_ModelRouteStart();
 	const qboolean ok = intent_route_model(self, n);
+	BOTLIB_TopGoalFree(self);
 	BOTLIB_ModelRouteMark(true);
 	return ok;
 }
@@ -525,7 +528,7 @@ qboolean BOTLIB_IntentChainOnward(edict_t *self)
 	if (BOTLIB_ModelOnward(self, pos))
 	{
 		const int n = nearest_node(pos);
-		if (n != INVALID && n != goal && VectorDistance(nodes[n].origin, nodes[goal].origin) > 128.f)
+		if (n != INVALID && n != goal && VectorDistance(nodes[n].origin, nodes[goal].origin) > 128.f && !(BOTLIB_TopGoalActs(self) && BOTLIB_TopGoalNodeBack(self, n)))
 		{
 			DLOG(BOTLIB_DLogGoal(self, "chain-on"));
 			intent_route_extend(self, n);
@@ -1014,6 +1017,7 @@ static void intent_think(edict_t *self);
 
 void BOTLIB_IntentThink(edict_t *self)
 {
+	BOTLIB_TopGoalFrame(self);
 	intent_think(self);
 	if (!BOTLIB_DrillBot(self) && !BOTLIB_LootGoing(self))
 		height_check(self);
@@ -1085,9 +1089,11 @@ static void intent_think(edict_t *self)
 				if (i->has_onward_pos && bot_model_leg->value)
 				{
 					const int n2 = nearest_node(b->intent.onward_pos);
-					if (n2 != INVALID)
+					if (n2 != INVALID && !(BOTLIB_TopGoalActs(self) && BOTLIB_TopGoalNodeBack(self, n2)))
 						intent_route_extend(self, n2);
 				}
+				if (BOTLIB_TopGoalBits() && BOTLIB_ModelRouteFree(self))
+					BOTLIB_TopGoalFree(self);
 				BOTLIB_NAV_SetHardCost(0.f);
 				BOTLIB_ReactRouteCost(self, false);
 				BOTLIB_StillRouteCost(self, false);
@@ -1103,10 +1109,13 @@ static void intent_think(edict_t *self)
 		BOTLIB_HuntNavPrint();
 		hn.next_print = level.framenum + 60 * HZ;
 	}
-	if (i->new_goal || (b->state == BOT_MOVE_STATE_NONE && !BOTLIB_IntentHolding(self)))
+	const qboolean tg_routed = BOTLIB_TopGoalBits() && i->has_target_pos && b->state == BOT_MOVE_STATE_MOVE && BOTLIB_TopGoalAsked(self, HZ / 2);	// its own draw, not a far one over it
+	if ((i->new_goal && !tg_routed) || (b->state == BOT_MOVE_STATE_NONE && !BOTLIB_IntentHolding(self)))
 	{
 		stat_goals++;
 		BOTLIB_PickLongRangeGoal(self);
+		if (BOTLIB_TopGoalBits() && b->tele_goal != TELE_GOAL_HUNT)
+			BOTLIB_TopGoalFree(self);
 		if (BOTLIB_ModelActive())
 			BOTLIB_ModelGoalMark();
 		if (b->state != BOT_MOVE_STATE_MOVE && bot_intent_sink->value)

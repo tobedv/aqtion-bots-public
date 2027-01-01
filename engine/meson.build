@@ -285,6 +285,7 @@ botlib_src = [
   'src/action/botlib/botlib_fstop.c',
   'src/action/botlib/botlib_still.c',
   'src/action/botlib/botlib_ladder.c',
+  'src/action/botlib/botlib_topgoal.c',
   'src/action/botlib/botlib_pdrop.c',
   'src/action/botlib/botlib_gapj.c',
   'src/action/botlib/botlib_predict.c',

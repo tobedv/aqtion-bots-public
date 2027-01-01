@@ -36,6 +36,8 @@ static double clock_us(void)
 #define MAX_ENEMIES 16
 #define MAX_TRACES 6			// per bot per 0.1 s; an enemy not reached keeps its last answer, and is first in line next time
 #define FIGHT_LINGER_S 0.7f		// botlib_director.c: a moment after a burst is still the fight
+#define TG_POST_R 64.f
+#define TG_BACK_W 0.02f		// bot_topgoal: weight of a draw that leads back down
 #define ROUTE_MIN_DIST 96.f		// a shorter displacement is no reason to change the route
 #define ROUTE_KEEP_COS 0.5f		// nor is one within 60 degrees of where the route goes next
 #define ONSET_MIN_SAMPLES 3		// a new sighting can cut a commitment short, after this long
@@ -140,6 +142,7 @@ typedef struct
 	// enemy was in view (and its round), and a lift for the next decision
 	int lg_run, lg_cap, lg_seen, lg_seen_round;
 	qboolean lg_force, lg_lifted;
+	qboolean tg_free;		// bot_topgoal: the route asked for is a free draw
 	// bot_reach 2: the forced-goal trip to zone rc_zone while rc_on (round rc_round, from sample rc_start); the nearest it came and when;
 	// rc_seq counts trips; the last sample's state, for the line at the trip's end
 	qboolean rc_on;
@@ -694,6 +697,47 @@ static void linger_tick(slot_t *sl, bm_bot_t *b, const edict_t *self, int vis_n,
 		b->next_decision = frame;
 		lgst.lifts++;
 	}
+}
+
+// bot_topgoal: decide again at the next step, and route to what comes of it
+void BOTLIB_ModelRedraw(edict_t *self)
+{
+	const int i = (int)(self - g_edicts) - 1;
+	if (i < 0 || i >= MAX_BOTS || !model)
+		return;
+	slots[i].lg_force = true;
+	slots[i].bot.next_decision = 0;
+}
+
+// The sniper has reached its post and the post still stands
+qboolean BOTLIB_ModelAtPost(const edict_t *self)
+{
+	const int i = (int)(self - g_edicts) - 1;
+	return i >= 0 && i < MAX_BOTS && snpos_bits() && slots[i].snp_on && slots[i].snp_round == round_id && slots[i].snp_from >= 0 &&
+		slots[i].bot.zone_valid && slots[i].bot.zone == slots[i].snp_zone;
+}
+
+qboolean BOTLIB_ModelRouteFree(const edict_t *self)
+{
+	const int i = (int)(self - g_edicts) - 1;
+	return i >= 0 && i < MAX_BOTS && slots[i].tg_free;
+}
+
+static qboolean tg_zone_back(const edict_t *self, int z)
+{
+	const double *c = model->zone_centre + 3 * z;
+	vec3_t p;
+	VectorSet(p, (float)c[0], (float)c[1], (float)c[2]);
+	return BOTLIB_TopGoalBack(self, p);
+}
+
+static qboolean tg_draw_back(const edict_t *self, const bm_decision_t *d)
+{
+	vec3_t p;
+	if (d->distance < ROUTE_MIN_DIST && d->next_zone >= 0)
+		return tg_zone_back(self, d->next_zone);
+	VectorSet(p, (float)d->target[0], (float)d->target[1], (float)d->target[2]);
+	return BOTLIB_TopGoalBack(self, p);
 }
 
 // For the STUCK and BOTFALL lines while bot_lanes or bot_snpos is on: " lane on|endW+Ss|none t T post Z|none"
@@ -6724,6 +6768,26 @@ void BOTLIB_ModelDirect(edict_t *self, const bot_intent_input_t *in, bot_intent_
 			if (snpos_bits() & 1)
 				zw = snp_zone_weights(self, &row, &zw_buf, zw);
 			DLOG(BOTLIB_DLogZoneRule(2, zw));
+			// bot_topgoal: up a ladder, the draws that lead back down it weigh little until the bot has gone on
+			const qboolean tg_on = BOTLIB_TopGoalBits() && BOTLIB_TopGoalOn(self);
+			bm_decision_t tg_d0;
+			if (tg_on)
+			{
+				BM_DecideW(model, b, &row, L, u, &tg_d0, zw, NULL);
+				if (BOTLIB_TopGoalActs(self))
+				{
+					if (!zw)
+						zw_buf.n = 0, zw = &zw_buf;
+					for (int z = 0; z < model->Z && zw_buf.n < BM_ZONE_W_MAX; z++)
+						if (tg_zone_back(self, z))
+						{
+							zw_buf.zone[zw_buf.n] = (short)z;
+							zw_buf.mul[zw_buf.n++] = TG_BACK_W;
+						}
+					if (sl->goal_zone >= 0 && tg_zone_back(self, sl->goal_zone))
+						sl->goal_until = frame;
+				}
+			}
 			// bot_place: the player's places weigh the zones (bit 1), the 1 s displacement (bit 2) and the hold (bit 4)
 			const int plb = BOTLIB_PlaceBits();
 			const qboolean place_on = plb > 0 && row.vis_n == 0 && BOTLIB_PlaceActs(self);
@@ -6741,7 +6805,18 @@ void BOTLIB_ModelDirect(edict_t *self, const bot_intent_input_t *in, bot_intent_
 				for (int i = 0; i < BM_K_DISP; i++)
 					dispw[i] = expf(BOTLIB_PlaceLogW(self, (float)dxy[2 * i], (float)dxy[2 * i + 1], row.z, BOTLIB_PlaceK()));
 			}
-			BM_DecideW(model, b, &row, L, u, &sl->d, zw, place_disp ? dispw : NULL);
+			const qboolean tg_disp = tg_on && BOTLIB_TopGoalActs(self);
+			if (tg_disp)
+			{
+				BM_DispTargets(model, b, &row, dxy);
+				for (int i = 0; i < BM_K_DISP; i++)
+				{
+					vec3_t p;
+					VectorSet(p, (float)dxy[2 * i], (float)dxy[2 * i + 1], row.z);
+					dispw[i] = (place_disp ? dispw[i] : 1.f) * (BOTLIB_TopGoalBack(self, p) ? TG_BACK_W : 1.f);
+				}
+			}
+			BM_DecideW(model, b, &row, L, u, &sl->d, zw, place_disp || tg_disp ? dispw : NULL);
 			if (place_on)
 			{
 				pst->weighted++;
@@ -6904,7 +6979,17 @@ void BOTLIB_ModelDirect(edict_t *self, const bot_intent_input_t *in, bot_intent_
 				sl->hop_until = 0;
 				b->next_decision = sl->adv_until < frame + BM_COMMIT_SAMPLES ? sl->adv_until : frame + BM_COMMIT_SAMPLES;
 			}
-			if (bot_model_route->value && !sl->d.hold && (reach_route || cdgo || hunting || open_route || place_route || laning || post_route || reroute || lifted || sl->d.distance >= ROUTE_MIN_DIST || !in->has_path))
+			sl->tg_free = !reach_route && !cdgo && !hunting && !open_route && !laning && !post_route;
+			if (tg_on && sl->tg_free && !sl->d.hold)
+				BOTLIB_TopGoalLog(self, "draw", tg_draw_back(self, &tg_d0), tg_draw_back(self, &sl->d));
+			// at a post up a ladder the draw that still leads down goes to the post's own spot, or stays there
+			const qboolean tg_post = tg_disp && sl->tg_free && !sl->d.hold && BOTLIB_ModelAtPost(self) && snz_node[sl->snp_zone] != INVALID && tg_draw_back(self, &sl->d);
+			if (tg_post)
+			{
+				sl->d.hold = dist2d(self->s.origin, nodes[snz_node[sl->snp_zone]].origin) < TG_POST_R;
+				BOTLIB_TopGoalLog(self, sl->d.hold ? "stay" : "topost", true, false);
+			}
+			if (bot_model_route->value && !sl->d.hold && (reach_route || cdgo || hunting || open_route || place_route || laning || post_route || tg_post || reroute || lifted || sl->d.distance >= ROUTE_MIN_DIST || !in->has_path))
 			{
 				// where the displacement ends; with no displacement worth a route and none running, the next zone
 				VectorSet(sl->route_target, (float)sl->d.target[0], (float)sl->d.target[1], (float)sl->d.target[2]);
@@ -6920,7 +7005,7 @@ void BOTLIB_ModelDirect(edict_t *self, const bot_intent_input_t *in, bot_intent_
 					VectorSet(sl->route_target, (float)model->zone_centre[3 * sl->goal_zone], (float)model->zone_centre[3 * sl->goal_zone + 1], (float)model->zone_centre[3 * sl->goal_zone + 2]);
 				else if (laning)
 					VectorCopy(lane_target(sl), sl->route_target);
-				else if (post_route)
+				else if (post_route || tg_post)
 					VectorCopy(nodes[snz_node[sl->snp_zone]].origin, sl->route_target);
 				else if (sl->d.distance < ROUTE_MIN_DIST && sl->d.next_zone >= 0)
 					VectorSet(sl->route_target, (float)model->zone_centre[3 * sl->d.next_zone], (float)model->zone_centre[3 * sl->d.next_zone + 1], (float)model->zone_centre[3 * sl->d.next_zone + 2]);

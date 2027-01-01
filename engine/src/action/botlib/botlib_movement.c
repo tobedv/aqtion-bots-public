@@ -5679,7 +5679,13 @@ static qboolean wander_repath(edict_t* self)
 		return false;
 	self->bot.state = BOT_MOVE_STATE_NAV;
 	if (!BOTLIB_IntentModelOnward(self))
+	{
+		if (BOTLIB_TopGoalBits() && self->bot.state == BOT_MOVE_STATE_NAV && BOTLIB_TopGoalAsked(self, 0))
+			return false;
 		BOTLIB_PickLongRangeGoal(self);
+		if (BOTLIB_TopGoalBits() && self->bot.tele_goal != TELE_GOAL_HUNT)
+			BOTLIB_TopGoalFree(self);
+	}
 	return self->bot.state == BOT_MOVE_STATE_MOVE && self->bot.goal_node != INVALID && self->bot.next_node != INVALID;
 }
 
