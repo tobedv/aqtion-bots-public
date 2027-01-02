@@ -1221,6 +1221,8 @@ end_think:
 	DLOG(BOTLIB_DLogCmd(self, &ucmd, "grenade"));
 	BOTLIB_HandCmd(self, &ucmd);	// bot_hand: a turn round as people make it
 	DLOG(BOTLIB_DLogCmd(self, &ucmd, "turn"));
+	BOTLIB_WallCmd(self, &ucmd);	// bot_wall: no shot into the wall he stands behind
+	DLOG(BOTLIB_DLogCmd(self, &ucmd, "wall"));
 	BOTLIB_GapGuard(self, &ucmd);	// bot_gapj 512: no step and no jump into a deadly hole
 	DLOG(BOTLIB_DLogCmd(self, &ucmd, "hole-guard"));
 	if (practice_on)

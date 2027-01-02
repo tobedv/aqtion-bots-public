@@ -1164,6 +1164,7 @@ qboolean BOTLIB_PDropGuardOk(edict_t *self, const vec3_t land, qboolean ground);
 qboolean BOTLIB_PDropLanded(edict_t *self, int damage);
 void BOTLIB_PDropFrame(edict_t *self);
 void BOTLIB_PDropFire(edict_t *self, usercmd_t *ucmd);
+void BOTLIB_WallCmd(edict_t *self, usercmd_t *ucmd);							// bot_wall (botlib_wall.c)
 void BOTLIB_GapLinks(void);									// bot_gapj (botlib_gapj.c): people's jumps over wide gaps
 float BOTLIB_GapCost(const edict_t *ent, int from, int to, float at_s);
 qboolean BOTLIB_GapSill(int from, int to);

@@ -267,6 +267,7 @@ botlib_src = [
   'src/action/botlib/botlib_travel.c',
   'src/action/botlib/botlib_route.c',
   'src/action/botlib/botlib_pers.c',
+  'src/action/botlib/botlib_wall.c',
   'src/action/botlib/botlib_weap.c',
   'src/action/botlib/botlib_empty.c',
   'src/action/botlib/botlib_loot.c',
