@@ -1235,8 +1235,11 @@ static float BOTLIB_WaterTurn(float cur, float want, float maxstep)
 //      every bot and the bot plans again from the shore (BOTLIB_WaterShoreLoop)
 //  4 = in a current only exits to the side or downstream are picked, while there are any. Campsite's channel: 68 of 73
 //      stuck swimmers had picked one upstream and swam on the spot until it timed out
+//  8 = the path's "move down" (its next node lies more than 33 u below) ends where the escape swims up to a bank: left on, it
+//      holds the swimmer 33 u over that node and takes three quarters of its way to the side each frame
+// bot_water_b: team 2's bit 8, for head-to-head lines (-1 = bot_water)
 // ---------------------------------------------------------------------------
-static cvar_t *bot_water;
+static cvar_t *bot_water, *bot_water_b;
 static int wu_until[MAX_EDICTS], wu_still[MAX_EDICTS];
 SEAT_STATE(wu_until, 0)
 SEAT_STATE(wu_still, 0)
@@ -1251,6 +1254,15 @@ int BOTLIB_WaterBits(void)
 	if (!bot_water)
 		bot_water = gi.cvar("bot_water", "0", 0);
 	return (int)bot_water->value;
+}
+
+static qboolean BOTLIB_WaterRise(const edict_t *self)
+{
+	if (!bot_water_b)
+		bot_water_b = gi.cvar("bot_water_b", "-1", 0);
+	if (bot_water_b->value >= 0.f && self->client && self->client->resp.team == TEAM2)
+		return ((int)bot_water_b->value & 8) != 0;
+	return (BOTLIB_WaterBits() & 8) != 0;
 }
 
 qboolean BOTLIB_WaterUnpinOn(const edict_t *self)
@@ -1510,6 +1522,8 @@ void BOTLIB_WaterEscape(edict_t *self)
 	VectorCopy(dir, b->bi.dir);
 	b->bi.speed = SPEED_RUN;
 	b->bi.actionflags &= ~(ACTION_HOLDPOS | ACTION_CROUCH);
+	if (BOTLIB_WaterRise(self))
+		b->bi.actionflags &= ~ACTION_MOVEDOWN;
 
 	// Movement wins over aim unless a fight is on top of us
 	if (!(b->see_enemies && b->enemy_dist < 200.f))
