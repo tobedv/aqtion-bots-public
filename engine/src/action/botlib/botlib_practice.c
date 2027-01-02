@@ -101,7 +101,7 @@ static struct {
 	int step, from, high, lives, deaths, top;
 	int spot[3], take, side, foes, gun;
 	int want[1 + PR_FOES], sets, far;		// the guns drawn for this fight, the sets of places that suit them (bits), how far at most
-	int death_frame, own, fell;
+	int death_frame, own, fell, out;	// out: of a round, after so many frames
 	int played;					// frames of fighting: the run's clock stands still in the breaks
 	int hold, cmds, cmd_frame;			// frames left until the go; the person's commands
 	qboolean fire, intro, late;
@@ -1490,6 +1490,7 @@ static qboolean ga_ready(void)
 static void ga_next(int wait)
 {
 	pr.n++;
+	pr.out = 0;
 	pr.m[0].gun = pr_foes() > 1 ? 0 : pr_gun_from(practice_weapon->string);
 	pr.m[1].gun = pr_foes() > 1 ? 0 : pr_gun_from(ga_his_gun());
 	ga = ga_list[pr.m[1].gun == SNIPER_NUM];
@@ -1625,9 +1626,9 @@ void PRACTICE_Won(int winner)
 			if (e->inuse && IS_ALIVE(e) && e->solid != SOLID_NOT && e->client->resp.team >= TEAM1 && e->client->resp.team <= TEAM2)
 				left[e->client->resp.team - TEAM1]++;
 		}
-		gi.dprintf("PRACTICE pair {\"n\":%d,\"foe\":\"%s\",\"level\":%.2f,\"pair\":%d,\"a\":%d,\"b\":%d,\"flip\":%d,\"mates\":%.2f,\"alive\":[%d,%d],\"quiet\":%d,\"gun\":%d,\"foe_gun\":%d}\n", pr.n, p ? p->id : "", ga_seat[pr.m[1].e - g_edicts].level,
+		gi.dprintf("PRACTICE pair {\"n\":%d,\"foe\":\"%s\",\"level\":%.2f,\"pair\":%d,\"a\":%d,\"b\":%d,\"flip\":%d,\"mates\":%.2f,\"alive\":[%d,%d],\"out\":%s,\"quiet\":%d,\"gun\":%d,\"foe_gun\":%d}\n", pr.n, p ? p->id : "", ga_seat[pr.m[1].e - g_edicts].level,
 			pr.pair, ga.pair[pr.pair][0], ga.pair[pr.pair][1], pr.flip, pr_foes() > 1 && ga_mate[0] ? ga_seat[ga_mate[0] - g_edicts].level : 0.f, left[0], left[1],
-			(level.framenum - ga_seen) / HZ, pr.m[0].gun, pr.m[1].gun);
+			pr.out ? pr_clock(pr.out) : "null", (level.framenum - ga_seen) / HZ, pr.m[0].gun, pr.m[1].gun);
 	}
 	pr.cut = true;
 	if (pr.lives <= 0)
@@ -1696,6 +1697,8 @@ static qboolean ga_frame(void)
 	{
 		if (!holding_on_tie_check)
 			pr.result[0] = 0;
+		if (!pr.out && !IS_ALIVE(me))
+			pr.out = current_round_length;
 		for (int i = 1; practice_log->value && i <= game.maxclients; i++)
 			if (g_edicts[i].inuse && g_edicts[i].is_bot && IS_ALIVE(&g_edicts[i]) && g_edicts[i].bot.see_enemies)
 				ga_seen = level.framenum;

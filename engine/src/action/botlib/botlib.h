@@ -389,6 +389,14 @@ const char *BOTLIB_ModelLaneState(const edict_t *self);			// bot_linger 1: on / 
 void BOTLIB_ModelMoveTag(const edict_t *self, char *buf, size_t size);	// bot_lanes/bot_snpos state for STUCK and BOTFALL lines, "" when both are off
 void BOTLIB_ModelRouteStart(void);
 void BOTLIB_ModelLaneFollow(edict_t *self, const vec3_t from);	// jump file "follow": landed before the go, away from its lane
+// botlib_dial.c: bot_dial, how far forward a bot stands at the go
+int BOTLIB_DialBits(const edict_t *self);
+qboolean BOTLIB_DialAny(int bit);
+void BOTLIB_DialLoad(void);
+void BOTLIB_DialLean(const edict_t *self, int spot, int foe, int nl, const float *base, float *hab);
+float BOTLIB_DialWay(int spot, int foe, int l);
+void BOTLIB_DialPrint(void);
+void BOTLIB_DialHalf(const edict_t *self);
 void BOTLIB_ModelRouteMark(qboolean routed);
 void BOTLIB_ModelGoalMark(void);
 qboolean BOTLIB_ModelOnward(edict_t* self, vec3_t pos);	// Where the model last said it goes after this zone

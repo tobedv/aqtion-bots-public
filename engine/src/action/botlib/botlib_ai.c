@@ -1059,6 +1059,7 @@ void BOTLIB_Think(edict_t* self)
 		PRACTICE_Walk(self, true);
 	DLOG(BOTLIB_DLogStage(self, "arbiter"));
 	BOTLIB_MvhBehindLate(self);	// bot_mvh 1: a rebuilt route that starts behind the bot goes on from the node after
+	BOTLIB_DialHalf(self);	// bot_dial_log
 	// bot_tele_own: snapshots of the move after the arbiter, the guards, the persona pace and the stuck watchdog
 	own_s0 = self->bot.bi;
 	// bot_tele_own 2: which guard changed the move first (mmod names it instead of "guard")

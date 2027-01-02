@@ -238,6 +238,7 @@ ltk_src = [
 ]
 
 botlib_src = [
+  'src/action/botlib/botlib_dial.c',
   'src/action/botlib/botlib_ai.c',
   'src/action/botlib/botlib_aim.c',
   'src/action/botlib/botlib_lp.c',

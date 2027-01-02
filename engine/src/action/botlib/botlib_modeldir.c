@@ -98,6 +98,7 @@ typedef struct
 	float why_age;
 	const char *why_code;
 	qboolean lane_reroute;				// bit 8: the next decision routes afresh
+	int lane_said;						// bit 256: the round the place at the go was logged
 	int lane_last_hard;					// bit 32: the waypoint the last hard-link skip left
 	// bot_snpos: the team sniper's post zone this round, while snp_on; snp_until the sample it is drawn again
 	qboolean snp_on;
@@ -571,6 +572,7 @@ static void spread_print(void)
 {
 	BOTLIB_ReactPrint();
 	lanes_print();
+	BOTLIB_DialPrint();
 	snpos_print();
 	open_print();
 	BOTLIB_PlacePrint();
@@ -1064,6 +1066,7 @@ void BOTLIB_ModelLoad(void)
 			cdx_load();
 		if (lanes_ok)
 			lanep_load();
+		BOTLIB_DialLoad();
 	}
 	if (snpos_bits())
 	{
@@ -1659,27 +1662,22 @@ static float lanep_u(void)
 }
 #define LANEP_K lanep_k()
 #define LANEP_U lanep_u()
-static struct { short persona, spot, lane, n; } lanep[LANEP_MAX];
-static int lanep_n;
+static struct lanep_s { short persona, spot, lane, n; } lanep[LANEP_MAX], lanep_dial[LANEP_MAX];	// lanep_dial: bot_dial 4's table
+static int lanep_n, lanep_dial_n;
 static struct { unsigned long bots, with_data; double ratio; } lpst;	// lanes drawn, by bots with data, sum of their lane's rate
 
-static void lanep_load(void)
+static int lanep_read(const char *dir, struct lanep_s *to)
 {
-	lanep_n = 0;
-	BOTLIB_RouteBits();
-	const cvar_t *dir = gi.cvar("bot_route_dir", "", 0);
-	if (!(BOTLIB_RouteBits() & RT_LANES) || !dir->string[0])
-		return;
 	char path[MAX_OSPATH], line[256], id[64];
-	Q_snprintf(path, sizeof(path), "%s/%s.lanep", dir->string, level.mapname);
+	Q_snprintf(path, sizeof(path), "%s/%s.lanep", dir, level.mapname);
 	FILE *f = fopen(path, "r");
 	if (!f)
 	{
 		gi.dprintf("BOTROUTE: no persona lanes for %s (%s)\n", level.mapname, path);
-		return;
+		return 0;
 	}
-	int sp, la, n, bad = 0;
-	while (fgets(line, sizeof(line), f) && lanep_n < LANEP_MAX)
+	int sp, la, n, bad = 0, rows = 0;
+	while (fgets(line, sizeof(line), f) && rows < LANEP_MAX)
 	{
 		if (line[0] == '#' || sscanf(line, "%63s %d %d %d", id, &sp, &la, &n) != 4)
 			continue;
@@ -1689,13 +1687,27 @@ static void lanep_load(void)
 			bad++;
 			continue;
 		}
-		lanep[lanep_n].persona = (short)p;
-		lanep[lanep_n].spot = (short)sp;
-		lanep[lanep_n].lane = (short)la;
-		lanep[lanep_n++].n = (short)(n < 32767 ? n : 32767);
+		to[rows].persona = (short)p;
+		to[rows].spot = (short)sp;
+		to[rows].lane = (short)la;
+		to[rows++].n = (short)(n < 32767 ? n : 32767);
 	}
 	fclose(f);
-	gi.dprintf("BOTROUTE: persona lanes for %s: %d rows (%d not this roster or not this file's lanes)\n", level.mapname, lanep_n, bad);
+	gi.dprintf("BOTROUTE: persona lanes for %s: %d rows (%d not this roster or not this file's lanes)\n", level.mapname, rows, bad);
+	return rows;
+}
+
+static void lanep_load(void)
+{
+	lanep_n = lanep_dial_n = 0;
+	BOTLIB_RouteBits();
+	const cvar_t *dir = gi.cvar("bot_route_dir", "", 0), *own = gi.cvar("bot_dial_dir", "", 0);
+	if (!(BOTLIB_RouteBits() & RT_LANES))
+		return;
+	if (dir->string[0])
+		lanep_n = lanep_read(dir->string, lanep);
+	if (BOTLIB_DialAny(4) && own->string[0])
+		lanep_dial_n = lanep_read(own->string, lanep_dial);
 }
 
 // the matching's habit term, kept at 0..4 LANEP_U so the search's bound (costs never negative) holds; 2 LANEP_U at the share
@@ -1713,14 +1725,17 @@ static void lanep_ratio(const edict_t *e, int spot, int nl, float *out)
 {
 	for (int l = 0; l < nl; l++)
 		out[l] = 1.f;
-	if (!(BOTLIB_RouteBits() & RT_LANES) || !lanep_n || !e->bot.skill.persona)
+	const qboolean own = lanep_dial_n && (BOTLIB_DialBits(e) & 4);
+	const struct lanep_s *t = own ? lanep_dial : lanep;
+	const int rows = own ? lanep_dial_n : lanep_n;
+	if (!(BOTLIB_RouteBits() & RT_LANES) || !rows || !e->bot.skill.persona)
 		return;
 	float cnt[BM_LANES_MAX] = { 0 }, tot = 0.f;
-	for (int k = 0; k < lanep_n; k++)
-		if (lanep[k].persona == e->bot.skill.persona && lanep[k].spot == spot)
+	for (int k = 0; k < rows; k++)
+		if (t[k].persona == e->bot.skill.persona && t[k].spot == spot)
 		{
-			cnt[lanep[k].lane] += lanep[k].n;
-			tot += lanep[k].n;
+			cnt[t[k].lane] += t[k].n;
+			tot += t[k].n;
 		}
 	if (tot <= 0.f)
 		return;
@@ -1994,6 +2009,53 @@ static void lanes_validate(void)
 		level.mapname, lok.lanes, lok.cut, lok.dropped, lok.kept, lok.wet, lok.hurt, lok.wps, lok.wetstart);
 }
 
+// bot_dial: the spot the other side starts from, -1 none
+static int lanes_foe_spot(int team)
+{
+	double c[3] = { 0, 0, 0 };
+	int n = 0, spot = -1;
+	for (int p = 0; p < num_players; p++)
+	{
+		const edict_t *e = players[p];
+		if (!e->inuse || !e->client || e->client->resp.team == team || e->client->resp.team < TEAM1 || e->client->resp.team > TEAM_TOP || e->deadflag != DEAD_NO || e->health <= 0)
+			continue;
+		for (int q = 0; q < 3; q++)
+			c[q] += e->s.origin[q];
+		n++;
+	}
+	float best = LANE_SPOT_R * LANE_SPOT_R;
+	for (int s = 0; s < lanes_tab.n_spots && n; s++)
+	{
+		const float dx = lanes_tab.spot[s][0] - (float)(c[0] / n), dy = lanes_tab.spot[s][1] - (float)(c[1] / n), dz = 2.f * (lanes_tab.spot[s][2] - (float)(c[2] / n));
+		if (dx * dx + dy * dy + dz * dz < best)
+		{
+			best = dx * dx + dy * dy + dz * dz;
+			spot = s;
+		}
+	}
+	return spot;
+}
+
+// bot_dial: the weights bot e's draw has without his own habits (lane_claim, lane_joint, lane_pick)
+static void lanes_base(const edict_t *e, int spot, int nl, qboolean rifle, float *w)
+{
+	const qboolean by_wpn = (lanes_bits() & 64) && lanes_tab.version >= 2, near = (BOTLIB_RouteBits() & (RT_LANES | RT_LANEID)) == (RT_LANES | RT_LANEID);
+	for (int pass = 0; pass < 3; pass++)
+	{
+		float tot = 0.f;
+		for (int l = 0; l < nl; l++)
+		{
+			const float sh = lanes_tab.share[spot][l], sn = lanes_tab.sn[spot][l];
+			w[l] = pass == 2 || !by_wpn ? sh : !rifle ? lane_sniper(spot, l) ? 0.f : sh * (1.f - sn) : pass || !(lanes_bits() & 128) || sn >= LANE_SN_MAX ? sh * sn : 0.f;
+			if (near && !(rifle && pass == 0 && (lanes_bits() & 128)))
+				w[l] *= expf(-dist2d(e->s.origin, lanes_tab.pt[spot][l][0]) / LANEP_U);
+			tot += w[l];
+		}
+		if (tot > 0.f)
+			return;
+	}
+}
+
 static void lanes_round_start(const bm_row_t *r)
 {
 	if ((BOTLIB_RouteBits() & RT_LANEOK) && !lanes_checked)
@@ -2048,11 +2110,17 @@ static void lanes_round_start(const bm_row_t *r)
 	qboolean rifle[MAX_BOTS], claimed[MAX_BOTS];
 	unsigned taken = 0;
 	float hab[MAX_BOTS][BM_LANES_MAX];
+	const int foe = BOTLIB_DialBits(bot[0]) ? lanes_foe_spot(team) : -1;
 	for (int i = 0; i < nb; i++)
 	{
 		rifle[i] = lane_rifle(bot[i]);
 		claimed[i] = false;
 		lanep_ratio(bot[i], spot, nl, hab[i]);
+		if (foe >= 0)
+		{
+			lanes_base(bot[i], spot, nl, rifle[i], w);
+			BOTLIB_DialLean(bot[i], spot, foe, nl, w, hab[i]);
+		}
 	}
 	if ((lanes_bits() & 128) && lanes_tab.version >= 2)
 		for (int i = 0; i < nb; i++)
@@ -6705,6 +6773,13 @@ void BOTLIB_ModelDirect(edict_t *self, const bot_intent_input_t *in, bot_intent_
 		sl->rv_v[1] = sl->rv_v[0];
 		sl->rv_h[0] = h;
 		sl->rv_v[0] = v;
+	}
+	if ((lanes_bits() & 256) && lights_camera_action <= 0 && lights_camera_action > -2 && sl->lane_round == round_id && sl->lane_said != round_id)
+	{
+		sl->lane_said = round_id;
+		const bot_persona_t *me = BOTLIB_PERSONA_Get(self->bot.skill.persona);
+		gi.dprintf("LANEDBG go round %d slot %d team %d lane %d.%d rifle %d at %.0f %.0f %.0f way_on %d wp %d why %d cdx %d own %d who %s hp %d\n", round_id, slot_i, row.team, sl->lane_spot, sl->lane_id,
+			lane_rifle(self), self->s.origin[0], self->s.origin[1], self->s.origin[2], sl->lane_on, sl->lane_wp, sl->lane_on ? -1 : sl->lane_end_why, sl->cdx, sl->cdx_own, me ? me->id : "-", self->health);
 	}
 	if (lanes_bits() && lanes_ok)
 	{
