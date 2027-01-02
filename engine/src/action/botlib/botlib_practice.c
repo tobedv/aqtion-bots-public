@@ -5,6 +5,8 @@
 #include "../acesrc/acebot.h"
 #include "botlib.h"
 #include "../m_player.h"
+#include <stdint.h>
+#include <time.h>
 
 #define PR_PRE		12		// tenths recorded before the line of sight opens
 #define PR_TICKS	(PR_PRE + 1)
@@ -62,10 +64,25 @@ static const pr_step_t pr_steps[PR_STEPS] = {
 	{ 1.00f, 1.00f, 1.00f, 0.50f, 0.50f, 1.00f, 1.00f, 0.5f, 1.00f, 0.00f, 0.010f, 3600.f, 0.00f, 1.00f, 0.60f },
 };
 
+// Where in pr_steps each strength of Duel spots stands, for the other guns and for the sniper: 1 to 7 as they are, from there each
+// harder than the one before, by one round in a hundred at first. Measured in rounds won by a bot of strength 7, for whom 8 and 9 of the table are
+// easier than 7, and 14 with the sniper is easier than 13. The Gauntlet has levels of its own
+static const float pr_levels[2][PR_STEPS] = {
+	{ 1, 2, 3, 4, 5, 6, 7, 10.12f, 10.25f, 10.4f, 10.58f, 10.78f, 11.01f, 11.26f, 11.55f, 11.88f, 12.27f, 12.73f, 13.29f, 14 },
+	{ 1, 2, 3, 4, 5, 6, 7, 8.6f, 8.81f, 9.03f, 9.26f, 9.5f, 9.77f, 10.07f, 10.41f, 10.79f, 11.22f, 11.71f, 12.3f, 13 },
+};
+#define PR_REACT_MIN	(pr_steps[11].h_react)	// nobody below 20 reacts quicker than a very good person
+static pr_step_t pr_duel[1 + PR_FOES];
+static uint32_t pr_seed;
+
 typedef enum { PRP_WAIT, PRP_COUNT, PRP_READY, PRP_ROUNDS, PRP_FIGHT, PRP_GAP, PRP_END } pr_phase_t;
 typedef struct {
 	edict_t *e;
 	int track, lead, gun;
+	// how he comes: 0 at once, 1 later, 2 waits at his corner first, 3 peeks and goes back first; wait in tenths
+	int play, wait, stop, peek, wait_until, back, back_until;	// stop: the recording's tick he waits at; back: the trail's points left on the way back
+	int health0, their_shots;
+	qboolean coming;
 	qboolean loose, dead;
 	int died, shots0, hits0, heads0, shot, hit, sight, unseen;
 	float moved;
@@ -86,6 +103,7 @@ void CleanLevel(void);
 
 
 int practice_on;
+static cvar_t *practice_level, *practice_play;
 static cvar_t *practice, *practice_dir, *practice_weapon, *practice_opponents, *practice_step, *practice_minutes, *practice_ranked,
 	*practice_run, *practice_code, *practice_self, *practice_log, *practice_foe_weapon, *practice_ready, *practice_rest, *practice_lca, *practice_mark, *practice_straight, *practice_sweep;
 static char pr_map[MAX_QPATH];
@@ -429,13 +447,33 @@ static pr_man_t *pr_man(const edict_t *e)
 	return NULL;
 }
 
+static void ga_row(float level, pr_step_t *to);
+
+static void pr_rows(void)
+{
+	for (int i = 0; i <= PR_FOES; i++)
+	{
+		const int step = Q_clip(i ? pr.step : (int)practice_self->value, 1, PR_STEPS);
+		const qboolean test = i && practice_level->value != 0;		// under 0: without the least reaction time
+		const float l = test ? fabsf(practice_level->value) : pr_levels[pr.m[i].gun == SNIPER_NUM][step - 1];
+		if (l <= 7 && l == (int)l)
+			pr_duel[i] = pr_steps[(int)l - 1];
+		else
+			ga_row(l, &pr_duel[i]);
+		if (l >= 8 && (test ? practice_level->value > 0 : step < 20))
+			pr_duel[i].h_react = max(pr_duel[i].h_react, PR_REACT_MIN);
+	}
+}
+
 static int pr_rounds(const gclient_t *c);
 static const pr_step_t *pr_row(const edict_t *e)
 {
 	if (ga_on())
 		return ga_seat[e - g_edicts].persona ? &ga_seat[e - g_edicts].row : &pr_steps[6];
-	const int s = pr.m[0].e == e ? (int)practice_self->value : pr.step;
-	return &pr_steps[Q_clip(s, 1, PR_STEPS) - 1];
+	if (!pr.step)
+		return &pr_steps[0];		// they join before the run begins, and get theirs at its first place
+	const pr_man_t *m = pr_man(e);
+	return &pr_duel[m ? m - pr.m : 1];
 }
 
 static int pr_heads(const edict_t *e)
@@ -697,6 +735,48 @@ static int pr_wait(const cvar_t *v)
 	return (int)(Q_clipf(v->value, 0.1f, 10.f) * HZ + 0.5f);
 }
 
+// Leave the draws of places, guns and shots alone.
+static int pr_roll(int n)
+{
+	pr_seed ^= pr_seed << 13;
+	pr_seed ^= pr_seed >> 17;
+	pr_seed ^= pr_seed << 5;
+	return pr_seed % n;
+}
+
+static void pr_play(pr_man_t *m, const pr_take_t *k)
+{
+	m->play = (int)practice_play->value;
+	if (m->play < 0 || m->play > 3)
+	{
+		const int r = pr_roll(100);		// what people did in the 4 s before such a fight: 443 pickup games on cloud2
+		m->play = r < 55 ? 0 : r < 80 ? 1 : r < 90 ? 2 : 3;
+	}
+	if (m->play == 1)
+	{
+		m->stop = m->lead;
+		m->wait = 5 + pr_roll(16);
+	}
+	else if (m->play == 2)
+	{
+		m->wait = 20 + pr_roll(21);
+		for (m->stop = PR_PRE - 1; m->stop > m->lead; m->stop--)
+		{
+			int j = 0;
+			while (j < PR_TICKS && !pr_line(&k->t[m->track][m->stop], &k->t[pr.m[0].track][j]))
+				j++;
+			if (j == PR_TICKS)
+				break;
+		}
+	}
+	else if (m->play == 3)
+	{
+		m->stop = PR_PRE;
+		m->peek = 2 + pr_roll(3);
+		m->wait = 5 + pr_roll(11);
+	}
+}
+
 // The next place, everybody held there for `hold` frames
 static void pr_next(int hold)
 {
@@ -722,9 +802,13 @@ static void pr_next(int hold)
 	team_round_going = 1;
 	team_game_going = 1;
 	team_round_countdown = 0;
+	pr_rows();
+	for (int i = 1; i <= pr.foes; i++)
+		pr_play(&pr.m[i], &pr_take[pr.take]);
 	for (int i = 0; i <= pr.foes; i++)
 		pr_place(&pr.m[i], &pr_take[pr.take]);
-	pr_marks(true);
+	if (hold >= 12 * HZ / 10)
+		pr_marks(true);
 	pr.phase = PRP_READY;
 	pr.hold = hold;
 	pr.start = level.framenum;
@@ -739,6 +823,8 @@ static void pr_next(int hold)
 static void pr_hold(void)
 {
 	const int left = pr.hold--;
+	if (left == HZ)
+		pr_marks(false);
 	if (pr.intro && left == 40 * HZ / 10)
 		gi.sound(&g_edicts[0], CHAN_VOICE | CHAN_NO_PHS_ADD, level.snd_lights, 1.0, ATTN_NONE, 0.0);
 	else if (pr.intro && left == 20 * HZ / 10)
@@ -748,7 +834,11 @@ static void pr_hold(void)
 	current_round_length = 10 * HZ;		// not an opening: those have their own reactions and lanes
 	if (left > 0)
 		return;
-	pr_marks(false);
+	for (int i = 1; i <= pr.foes; i++)
+	{
+		pr.m[i].health0 = pr.m[i].e->health;
+		pr.m[i].their_shots = pr.m[0].e->client->resp.shotsTotal;
+	}
 	if (pr.intro)
 		gi.sound(&g_edicts[0], CHAN_VOICE | CHAN_NO_PHS_ADD, level.snd_action, 1.0, ATTN_NONE, 0.0);
 	else
@@ -793,6 +883,14 @@ static void pr_begin(void)
 	pr.spot[1] = pr.spot[2] = -1;
 	pr.lives = 3;
 	pr.step = pr.from = practice->value == 2 ? ga_first() : Q_clip((int)practice_step->value, 1, PR_STEPS);
+	if (!ga_on())
+	{
+		pr_seed = (uint32_t)time(NULL) ^ (uint32_t)level.framenum;
+		for (const char *s = practice_run->string; *s; s++)
+			pr_seed = pr_seed * 33u + (unsigned char)*s;
+		if (!pr_seed)
+			pr_seed = 1;
+	}
 	pr.begun = level.framenum;
 	teams[TEAM1].score = teams[TEAM2].score = 0;
 	Q_strlcpy(pr.token, me->client->pers.aqtoken, sizeof(pr.token));
@@ -800,8 +898,8 @@ static void pr_begin(void)
 	const qboolean five = ga_on() && pr_foes() > 1;
 	// Boards show the highest version only: two snipers got other places and twenty seconds, M4's runs still compare
 	const int board = pr_ver + (!ga_on() && pr_pair() && pr_gun(false) == SNIPER_NUM);
-	gi.dprintf("PRACTICE start {%s,\"token\":\"%s\",\"mode\":\"%s\",\"map\":\"%s\",\"spots\":%d,\"steps\":2,\"weapon\":\"%s\",\"foe_weapon\":\"%s\",\"opponents\":%d,\"step\":%d,\"minutes\":%g,\"ranked\":%d,\"ladder\":%d}\n",
-		pr_seat(), pr.token, practice->value == 2 ? "gauntlet" : "duel", level.mapname, board, five ? "usual" : mine ? practice_weapon->string : "mixed",
+	gi.dprintf("PRACTICE start {%s,\"token\":\"%s\",\"mode\":\"%s\",\"map\":\"%s\",\"spots\":%d,\"steps\":%d,\"weapon\":\"%s\",\"foe_weapon\":\"%s\",\"opponents\":%d,\"step\":%d,\"minutes\":%g,\"ranked\":%d,\"ladder\":%d}\n",
+		pr_seat(), pr.token, practice->value == 2 ? "gauntlet" : "duel", level.mapname, board, ga_on() ? 2 : 3, five ? "usual" : mine ? practice_weapon->string : "mixed",
 		five ? "usual" : !mine ? "mixed" : pr_gun_from(practice_foe_weapon->string) ? practice_foe_weapon->string : practice_weapon->string, pr_foes(), pr.step,
 		pr_minutes(), five ? practice_ranked->value > 0 : pr_ranked(), ga_on() ? ga.version : 0);
 }
@@ -982,9 +1080,9 @@ static void pr_settle(qboolean timeout)
 	else
 		pr.voids++;
 	gi.dprintf("PRACTICE fight {%s,\"n\":%d,\"spot\":%d,\"take\":%d,\"side\":%d,\"gun\":%d,\"foe_gun\":%d,\"step\":%d,\"res\":\"%s\",\"time\":%s,\"open\":%s,\"shot\":%s,"
-		"\"hit\":%s,\"shots\":%d,\"hits\":%d,\"heads\":%d,\"health\":%d,\"foe_shot\":%s,\"foe_shots\":%d,\"foe_hits\":%d}\n", pr_seat(), pr.n, pr.spot[0],
+		"\"hit\":%s,\"shots\":%d,\"hits\":%d,\"heads\":%d,\"health\":%d,\"foe_shot\":%s,\"foe_shots\":%d,\"foe_hits\":%d,\"play\":%d,\"wait\":%d}\n", pr_seat(), pr.n, pr.spot[0],
 		pr.take - pr_spot[pr.spot[0]].first, pr.side, me->gun, pr.m[1].gun, step, res, pr_clock((pr.death_frame ? pr.death_frame : level.framenum) - pr.start),
-		open, shot, hit, shots, hits, heads, lost ? 0 : me->e->health, bshot, fshots, fhits);
+		open, shot, hit, shots, hits, heads, lost ? 0 : me->e->health, bshot, fshots, fhits, pr.m[1].play, pr.m[1].wait);
 	if (practice_log->value)
 	{
 		const pr_pt_t *a = &pr_take[pr.take].t[0][PR_PRE], *b = &pr_take[pr.take].t[1][PR_PRE];
@@ -1073,7 +1171,8 @@ static void pr_start(int count)
 
 static int pr_void(void)
 {
-	return pr.m[0].gun == SNIPER_NUM && pr.m[1].gun == SNIPER_NUM ? PR_VOID_SNIPER : PR_VOID;
+	const int wait = max(pr.m[1].wait, pr.m[2].wait);		// what he waits at first is no time to fight in
+	return (pr.m[0].gun == SNIPER_NUM && pr.m[1].gun == SNIPER_NUM ? PR_VOID_SNIPER : PR_VOID) + wait;
 }
 
 static void pr_result(qboolean won)
@@ -1737,6 +1836,8 @@ qboolean PRACTICE_Frame(void)
 		practice_sweep = gi.cvar("practice_sweep", "0", 0);
 		practice_opponents = gi.cvar("practice_opponents", "1", 0);
 		practice_step = gi.cvar("practice_step", "7", 0);
+		practice_level = gi.cvar("practice_level", "0", 0);
+		practice_play = gi.cvar("practice_play", "-1", 0);
 		practice_minutes = gi.cvar("practice_minutes", "3", 0);
 		practice_ranked = gi.cvar("practice_ranked", "0", 0);
 		practice_run = gi.cvar("practice_run", "", 0);
@@ -2316,19 +2417,20 @@ static void pr_come(edict_t *self, pr_man_t *m, usercmd_t *ucmd)
 	const int away = m == pr.m ? pr.m[1].unseen : m->unseen;
 	if (!t || self->bot.see_enemies)
 	{
+		m->coming = false;
 		m->stuck = m->nav = 0;
 		return;
 	}
 	const pr_man_t *o = pr_man(t);
 	const pr_pt_t *corner = &k->t[o->track][PR_PRE];
 	vec3_t at = { corner->p[0], corner->p[1], corner->p[2] + 10.f };
-	if (pr.open)
+	if (pr.open && !m->coming)		// the other bot may have opened the fight
 		VectorCopy(m->seen_at, at);
 	ucmd->buttons &= ~BUTTON_ATTACK;
 	if (level.framenum < m->nav && away > 1)
 		return;
 	const qboolean busy = self->client->weaponstate == WEAPON_RELOADING || self->client->weaponstate == WEAPON_BANDAGING || self->client->bandaging;
-	if (away < (pr.open ? m->hold : m == pr.m ? PR_LATE : HZ * 7 / 10) || busy)
+	if ((!m->coming && away < (pr.open ? m->hold : m == pr.m ? PR_LATE : HZ * 7 / 10)) || busy)
 	{
 		pr_look(self, ucmd, at, 40.f);
 		ucmd->forwardmove = ucmd->sidemove = 0;
@@ -2431,6 +2533,103 @@ static void pr_come(edict_t *self, pr_man_t *m, usercmd_t *ucmd)
 	m->nav = level.framenum + 2 * HZ;		// he has fallen or got stuck somewhere else: by the map's own paths for a while
 }
 
+static void pr_corner(edict_t *self, usercmd_t *ucmd)
+{
+	const pr_pt_t *p = &pr_take[pr.take].t[pr.m[0].track][PR_PRE];
+	const vec3_t at = { p->p[0], p->p[1], p->p[2] + 10.f };
+	pr_look(self, ucmd, at, 40.f);
+	ucmd->buttons &= ~BUTTON_ATTACK;
+}
+
+// Count down the outward trail only, even as pr_watch adds to it.
+static qboolean pr_back(edict_t *self, pr_man_t *m, usercmd_t *ucmd)
+{
+	while (m->back)
+	{
+		const float *p = m->trail[m->back - 1];
+		const float d = hypotf(p[0] - self->s.origin[0], p[1] - self->s.origin[1]);
+		if (d < 12.f)
+		{
+			m->back--;
+			continue;
+		}
+		if (!self->bot.see_enemies)
+			pr_corner(self, ucmd);
+		else if (!m->back_until)
+			m->back_until = level.framenum + HZ;
+		pr_step_to(ucmd, self->s.origin, p, min(d * 12.f, 400.f));
+		ucmd->upmove = self->groundentity && p[2] > self->s.origin[2] + 18.f ? 400 : 0;
+		if (self->bot.see_enemies)
+		{
+			pr_hand(self, m, ucmd);
+			if (!pr_sees(self, pr.m[0].e))
+				ucmd->buttons &= ~BUTTON_ATTACK;
+		}
+		return true;
+	}
+	return false;
+}
+
+// False leaves the command to the recording or, once loose, the fight.
+static qboolean pr_mixed(edict_t *self, pr_man_t *m, usercmd_t *ucmd, int *at)
+{
+	const int now = level.framenum;
+	const edict_t *me = pr.m[0].e;
+	const int shots = me->client->resp.shotsTotal;
+	const qboolean shot = shots > m->their_shots && pr_sees(me, self);
+	m->their_shots = shots;
+	if (now - pr.start >= 6 * HZ || (m->back_until && now >= m->back_until))
+		goto come;
+	if (!m->back && self->bot.see_enemies)
+		goto come;
+	if (m->play == 1)
+	{
+		*at -= m->wait;
+		if (*at >= m->lead)
+			return false;
+	}
+	else if (!m->back && !m->wait_until)
+	{
+		const pr_pt_t *p = &pr_take[pr.take].t[m->track][m->stop];
+		const float near = m->play == 2 ? 8.f : 16.f;
+		*at = min(*at, m->stop);
+		if (!m->past && (*at < m->stop || hypotf(p->p[0] - self->s.origin[0], p->p[1] - self->s.origin[1]) >= near))
+			return false;
+		if (m->play == 2)
+			m->wait_until = now + m->wait;
+		else if (++m->past > m->peek)
+			m->back = m->ntrail;
+	}
+	if (m->back)
+	{
+		if (pr_back(self, m, ucmd))
+			return true;
+		if (m->back_until || self->bot.see_enemies)
+			goto come;
+		m->stop = m->lead;
+		m->wait_until = now + m->wait;
+	}
+	if (shot || self->health < m->health0 || (m->wait_until && now >= m->wait_until))
+		goto come;
+	if (m->play == 1)
+	{
+		for (int i = 0; i < 3; i++)
+			ucmd->angles[i] = ANGLE2SHORT(m->start_ang[i]);
+		VectorCopy(m->start_ang, self->s.angles);
+		VectorCopy(m->start_ang, self->bot.bi.viewangles);
+		ucmd->buttons &= ~BUTTON_ATTACK;
+	}
+	else
+		pr_corner(self, ucmd);
+	self->velocity[0] = self->velocity[1] = 0;		// or he slides out into the line
+	ucmd->forwardmove = ucmd->sidemove = 0;
+	ucmd->upmove = pr_take[pr.take].t[m->track][m->stop].crouch ? -400 : 0;
+	return true;
+come:
+	m->loose = m->coming = true;		// he has done his waiting already
+	return false;
+}
+
 static void pr_cmd(edict_t *self, usercmd_t *ucmd);
 
 // The last word on the command
@@ -2485,6 +2684,9 @@ static void pr_cmd(edict_t *self, usercmd_t *ucmd)
 		m->loose = practice_straight->value < 2 && level.framenum - pr.start >= PR_LATE;
 		return;
 	}
+	int at = m->lead + (level.framenum - pr.start);
+	if (!m->loose && m->play && pr_mixed(self, m, ucmd, &at))
+		return;
 	if (m->loose)
 	{
 		pr_come(self, m, ucmd);
@@ -2492,7 +2694,6 @@ static void pr_cmd(edict_t *self, usercmd_t *ucmd)
 		return;
 	}
 	const pr_take_t *k = &pr_take[pr.take];
-	const int at = m->lead + (level.framenum - pr.start);
 	const pr_pt_t *end = &k->t[m->track][PR_PRE];
 	if (m->past || (at >= PR_PRE && hypotf(end->p[0] - self->s.origin[0], end->p[1] - self->s.origin[1]) < 16.f) || at > PR_PRE + 5)
 		m->past++;

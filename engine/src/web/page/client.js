@@ -6,7 +6,7 @@
 //   unmount()                    leaves and frees everything
 //
 // session  what the site answers for a game: client, files, code, map,
-//          name, settings { config, choices }, and packs, the address of the packs
+//          name, team (the side to join once in, '1' or '2'), settings { config, choices }, and packs, the address of the packs
 //          if they are not beside this file
 // on       progress(0..1, { done, whole } bytes to fetch), state(name), ticket() -> a fresh answer of the
 //          site, settings({ config, choices }), end({ why, text, report }), died({ why, text, report }) while
@@ -111,6 +111,7 @@ function createGame(element, session, on) {
   let ended = false
   let state
   let lostMap
+  let side // to join as soon as the game shows
   let settled
   let answer
   let config = session.settings?.config ?? ''
@@ -320,6 +321,7 @@ function createGame(element, session, on) {
       answer = now < STATE.connected ? setTimeout(() => end(ofRelay('silent')), ANSWER_MS) : undefined
       if (now === STATE.active) {
         say('playing')
+        joinSide()
         clearTimeout(settled)
         timers.push((settled = setTimeout(mark.clear, SETTLED_MS)))
       }
@@ -486,9 +488,17 @@ function createGame(element, session, on) {
     const round = fresh.around && !fresh.relay.ws && net.kind === 'WebSocket' ? fresh.around.text : ''
     note(round)
     if (round) setTimeout(() => ui.note.textContent === round && note(''), ROUND_MS)
+    side = fresh.team
     setName(fresh.name ?? session.name)
     if (/^[\w-]+$/.test(fresh.code ?? '')) command(`set aqtoken ${fresh.code} u`)
     command(`connect ${PEER}`)
+  }
+
+  // once: whoever leaves their side later, or changes it, meant to. The game may have its team menu up by
+  // then: `inven` would only close it, so `putaway` comes first, and it opens the weapons
+  function joinSide() {
+    if (side === '1' || side === '2') command(`cmd team ${side};cmd putaway;cmd inven`)
+    side = undefined
   }
 
   function setName(name) {

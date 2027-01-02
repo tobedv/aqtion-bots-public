@@ -134,6 +134,15 @@ static void BOTLIB_PERSONA_Load(void)
 		}
 		for (int i = n - 11; i < BOT_PERSONA_STYLE; i++)
 			if (i >= 0) s[i] = 0;
+		// sscanf reads "nan" as a number, and an aim of nan looks at the floor
+		float* const num[] = { &p->skill, &p->aim, &p->reaction, &p->movement, &p->spread, &p->w_m4, &p->w_mp5, &p->w_m3, &p->w_sniper };
+		int bad = 0;
+		for (int i = 0; i < (int)q_countof(num); i++)
+			if (!isfinite(*num[i])) *num[i] = 0, bad++;
+		for (int i = 0; i < BOT_PERSONA_STYLE; i++)
+			if (!isfinite(s[i])) s[i] = 0, bad++;
+		if (bad)
+			gi.dprintf("PERSONA: %s has %d values that are no numbers, taken as 0\n", p->id, bad);
 		num_personas++;
 	}
 	fclose(f);
